@@ -92,6 +92,10 @@ fun attemptAutoSignIn(
         onUnauthenticated()
         return
     }
+    if (clientId.isBlank() || clientId == "placeholder-client-id") {
+        onUnauthenticated()
+        return
+    }
     val googleIdOption = GetGoogleIdOption.Builder()
         .setFilterByAuthorizedAccounts(true)
         .setServerClientId(clientId)
@@ -137,6 +141,10 @@ fun onGoogleSignInClicked(
         context.getString(R.string.default_web_client_id)
     } catch (_: Exception) {
         onAuthError("Google Sign-In configuration missing: default_web_client_id not found.")
+        return
+    }
+    if (clientId.isBlank() || clientId == "placeholder-client-id") {
+        onAuthError("Google Sign-In is not configured for this build.")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
