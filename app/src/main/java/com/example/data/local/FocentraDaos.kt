@@ -304,11 +304,17 @@ interface StudyRoomDao {
 
 @Dao
 interface AchievementDao {
-    @Query("SELECT * FROM achievements ORDER BY unlockedAtMillis DESC, targetValue ASC")
+    @Query("SELECT * FROM achievements ORDER BY CASE WHEN unlockedAtMillis IS NOT NULL THEN 0 ELSE 1 END, unlockedAtMillis DESC, targetValue ASC")
     fun observeAll(): Flow<List<AchievementEntity>>
 
     @Query("SELECT * FROM achievements")
     suspend fun getAllOnce(): List<AchievementEntity>
+
+    @Query("SELECT * FROM achievements WHERE code = :code LIMIT 1")
+    suspend fun getByCode(code: String): AchievementEntity?
+
+    @Query("SELECT * FROM achievements WHERE unlockedAtMillis IS NOT NULL AND celebrationViewed = 0 ORDER BY unlockedAtMillis ASC")
+    suspend fun getUnseenUnlocked(): List<AchievementEntity>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(items: List<AchievementEntity>)
@@ -316,6 +322,31 @@ interface AchievementDao {
     @Update
     suspend fun update(item: AchievementEntity)
 
-    @Query("UPDATE achievements SET currentValue = 0, unlockedAtMillis = NULL")
+    @Query("UPDATE achievements SET celebrationViewed = 1 WHERE code = :code")
+    suspend fun markCelebrationViewed(code: String)
+
+    @Query("UPDATE achievements SET celebrationViewed = 1 WHERE unlockedAtMillis IS NOT NULL")
+    suspend fun markAllCelebrationsViewed()
+
+    @Query("UPDATE achievements SET currentValue = 0, unlockedAtMillis = NULL, celebrationViewed = 0, eventSource = ''")
     suspend fun resetAllProgress()
 }
+
+@Dao
+interface AchievementEventDao {
+    @Query("SELECT * FROM achievement_events WHERE achievementCode = :code ORDER BY eventTimestampMillis DESC")
+    fun observeForAchievement(code: String): Flow<List<AchievementEventEntity>>
+
+    @Query("SELECT * FROM achievement_events ORDER BY eventTimestampMillis DESC LIMIT 50")
+    fun observeRecent(): Flow<List<AchievementEventEntity>>
+
+    @Query("SELECT * FROM achievement_events WHERE achievementCode = :code AND eventType = :eventType LIMIT 1")
+    suspend fun findEvent(code: String, eventType: String): AchievementEventEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(event: AchievementEventEntity): Long
+
+    @Query("DELETE FROM achievement_events")
+    suspend fun clearAll()
+}
+

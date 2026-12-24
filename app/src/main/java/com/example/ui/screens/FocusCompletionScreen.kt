@@ -25,6 +25,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Coffee
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarOutline
@@ -33,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,9 +54,11 @@ import com.example.ui.CompletedSessionSummary
 import com.example.ui.components.FocentraBackdrop
 import com.example.ui.components.FocentraCard
 import com.example.ui.components.FocentraChip
+import com.example.ui.components.FocentraParticleBurst
 import com.example.ui.components.FocentraPrimaryButton
 import com.example.ui.components.FocentraSecondaryButton
 import com.example.ui.components.FocentraTextField
+import com.example.ui.components.LocalFocentraMotionConfig
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.FocentraThemeTokens
 import com.example.ui.theme.MonoFontFamily
@@ -62,16 +67,27 @@ import com.example.ui.theme.MonoFontFamily
 fun FocusCompletionScreen(
     summary: CompletedSessionSummary,
     onSaveReflection: (completedTarget: Boolean, rating: Int, note: String) -> Unit,
-    onDone: () -> Unit
+    onDone: () -> Unit,
+    shortBreakMinutes: Int = 5,
+    onTakeBreak: ((Int) -> Unit)? = null,
+    onStartAnother: (() -> Unit)? = null
 ) {
     val ext = FocentraThemeTokens.colors
+    val motion = LocalFocentraMotionConfig.current
     var hitTarget by remember(summary.sessionId) { mutableStateOf(summary.completedFull) }
     var rating by remember(summary.sessionId) { mutableIntStateOf(if (summary.completedFull) 4 else 3) }
     var note by remember(summary.sessionId) { mutableStateOf("") }
+    var entered by remember(summary.sessionId) { mutableStateOf(!motion.allowMotion) }
+    LaunchedEffect(summary.sessionId, motion.allowMotion) {
+        entered = true
+    }
 
     val badgeScale by animateFloatAsState(
-        targetValue = 1f,
-        animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing),
+        targetValue = if (entered) 1f else 0.72f,
+        animationSpec = tween(
+            durationMillis = motion.durationMs(500),
+            easing = FastOutSlowInEasing
+        ),
         label = "completion_badge_scale"
     )
 
@@ -92,6 +108,14 @@ fun FocusCompletionScreen(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.TopCenter
         ) {
+            if (summary.completedFull && motion.allowConfetti) {
+                FocentraParticleBurst(
+                    triggerKey = summary.sessionId,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(260.dp)
+                )
+            }
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -125,7 +149,7 @@ fun FocusCompletionScreen(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = if (summary.completedFull) "Session Complete" else "Progress Saved",
+                    text = if (summary.completedFull) "Focus Complete!" else "Progress Saved",
                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onBackground,
                     textAlign = TextAlign.Center
@@ -263,16 +287,35 @@ fun FocusCompletionScreen(
                 Spacer(modifier = Modifier.height(20.dp))
 
                 FocentraPrimaryButton(
-                    text = "Save & Done",
+                    text = "Finish Session",
                     onClick = { onSaveReflection(hitTarget, rating, note) },
                     testTag = "completion_save_reflection_button"
                 )
-                Spacer(modifier = Modifier.height(10.dp))
-                FocentraSecondaryButton(
-                    text = "Skip Reflection",
-                    onClick = onDone,
-                    testTag = "completion_done_button"
-                )
+                if (onTakeBreak != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    FocentraSecondaryButton(
+                        text = "Take a Break (${shortBreakMinutes}m)",
+                        icon = Icons.Default.Coffee,
+                        onClick = { onTakeBreak(shortBreakMinutes) },
+                        testTag = "completion_take_break_button"
+                    )
+                }
+                if (onStartAnother != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    FocentraSecondaryButton(
+                        text = "Start Another Session",
+                        icon = Icons.Default.Replay,
+                        onClick = onStartAnother,
+                        testTag = "completion_start_another_button"
+                    )
+                } else {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    FocentraSecondaryButton(
+                        text = "Skip Reflection",
+                        onClick = onDone,
+                        testTag = "completion_done_button"
+                    )
+                }
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }

@@ -71,7 +71,27 @@ data class UserPreferences(
     val restDaysMask: Int = 0b1000000, // Sunday optional rest by default
     val totalXp: Int = 0,
     val avatarColorIndex: Int = 0,
-    val languageCode: String = "en"
+    val languageCode: String = "en",
+    // Sound effects & alarm settings
+    val masterSoundEnabled: Boolean = true,
+    val uiSoundsEnabled: Boolean = true,
+    val achievementSoundsEnabled: Boolean = true,
+    val streakSoundsEnabled: Boolean = true,
+    val timerAlarmSoundEnabled: Boolean = true,
+    val selectedAlarmSound: String = "SOFT_BELL", // SOFT_BELL, CLASSIC_CHIME, GENTLE_DIGITAL, DEEP_FOCUS_BELL
+    val alarmVibrationEnabled: Boolean = true,
+    val timerWarningEnabled: Boolean = false,
+    val timerWarningMinutes: Int = 5,
+    // Animations & celebrations settings
+    val animationsEnabled: Boolean = true,
+    val reducedMotion: Boolean = false,
+    val celebrationEffectsEnabled: Boolean = true,
+    val confettiEnabled: Boolean = true,
+    // Achievement notification & celebration deduplication guards
+    val achievementNotificationsEnabled: Boolean = true,
+    val lastDailyGoalCelebratedDayKey: String = "",
+    val lastCelebratedStreakMilestone: Int = 0,
+    val lastStreakDayKeyCelebrated: String = ""
 )
 
 data class PersistedTimerState(
@@ -162,6 +182,29 @@ class PreferencesRepository(private val context: Context) {
         val AVATAR_COLOR = intPreferencesKey("avatar_color")
         val LANGUAGE = stringPreferencesKey("language")
 
+        // Sound effects & alarm keys
+        val MASTER_SOUND = booleanPreferencesKey("master_sound_enabled")
+        val UI_SOUNDS = booleanPreferencesKey("ui_sounds_enabled")
+        val ACHIEVEMENT_SOUNDS = booleanPreferencesKey("achievement_sounds_enabled")
+        val STREAK_SOUNDS = booleanPreferencesKey("streak_sounds_enabled")
+        val TIMER_ALARM_SOUND = booleanPreferencesKey("timer_alarm_sound_enabled")
+        val SELECTED_ALARM_SOUND = stringPreferencesKey("selected_alarm_sound")
+        val ALARM_VIBRATION = booleanPreferencesKey("alarm_vibration_enabled")
+        val TIMER_WARNING_ENABLED = booleanPreferencesKey("timer_warning_enabled")
+        val TIMER_WARNING_MINUTES = intPreferencesKey("timer_warning_minutes")
+
+        // Animation & celebration keys
+        val ANIMATIONS_ENABLED = booleanPreferencesKey("animations_enabled")
+        val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
+        val CELEBRATION_EFFECTS = booleanPreferencesKey("celebration_effects_enabled")
+        val CONFETTI_ENABLED = booleanPreferencesKey("confetti_enabled")
+
+        // Achievement notifications & celebration dedup keys
+        val NOTIF_ACHIEVEMENTS = booleanPreferencesKey("notif_achievements_enabled")
+        val LAST_DAILY_GOAL_CELEBRATED_DAY = stringPreferencesKey("last_daily_goal_celebrated_day")
+        val LAST_STREAK_MILESTONE_CELEBRATED = intPreferencesKey("last_streak_milestone_celebrated")
+        val LAST_STREAK_DAY_CELEBRATED = stringPreferencesKey("last_streak_day_celebrated")
+
         // Persisted active timer keys for accurate process-death recovery
         val TIMER_ACTIVE = booleanPreferencesKey("timer_active")
         val TIMER_PAUSED = booleanPreferencesKey("timer_paused")
@@ -191,65 +234,84 @@ class PreferencesRepository(private val context: Context) {
         val TIMER_BREAK_RESUME_AT = longPreferencesKey("timer_break_resume_at")
     }
 
+    private fun readUserPreferences(p: Preferences): UserPreferences = UserPreferences(
+        onboardingCompleted = p[Keys.ONBOARDING_COMPLETED] ?: false,
+        nickname = p[Keys.NICKNAME] ?: "Student",
+        isGuest = p[Keys.IS_GUEST] ?: true,
+        studentCategory = p[Keys.STUDENT_CATEGORY] ?: "School Student",
+        classOrGrade = p[Keys.CLASS_OR_GRADE] ?: "Class 10",
+        boardOrCurriculum = p[Keys.BOARD] ?: "CBSE",
+        examType = p[Keys.EXAM_TYPE] ?: "Board Exams",
+        upcomingExamDateMillis = p[Keys.UPCOMING_EXAM_DATE] ?: 0L,
+        dailyGoalMinutes = p[Keys.DAILY_GOAL_MIN] ?: 240,
+        weeklyGoalMinutes = p[Keys.WEEKLY_GOAL_MIN] ?: 1440,
+        monthlyGoalMinutes = p[Keys.MONTHLY_GOAL_MIN] ?: 6000,
+        dailySessionGoal = p[Keys.DAILY_SESSION_GOAL] ?: 4,
+        weeklyChapterGoal = p[Keys.WEEKLY_CHAPTER_GOAL] ?: 3,
+        preferredSessionMinutes = p[Keys.PREFERRED_SESSION_MIN] ?: 45,
+        shortBreakMinutes = p[Keys.SHORT_BREAK_MIN] ?: 5,
+        longBreakMinutes = p[Keys.LONG_BREAK_MIN] ?: 15,
+        pomodoroCyclesBeforeLong = p[Keys.POMODORO_CYCLES] ?: 4,
+        pomodoroAutoTransition = p[Keys.POMODORO_AUTO_TRANSITION] ?: true,
+        wakeUpTime = p[Keys.WAKE_UP_TIME] ?: "06:30 AM",
+        schoolTiming = p[Keys.SCHOOL_TIMING] ?: "08:00 AM - 02:30 PM",
+        coachingTiming = p[Keys.COACHING_TIMING] ?: "None",
+        preferredStudyWindow = p[Keys.PREFERRED_WINDOW] ?: "Evening",
+        darkModeEnabled = p[Keys.DARK_MODE] ?: true,
+        hapticsEnabled = p[Keys.HAPTICS] ?: true,
+        ambientSoundType = p[Keys.AMBIENT_SOUND] ?: "OFF",
+        soundVolume = p[Keys.SOUND_VOLUME] ?: 0.4f,
+        scrollStopEnabled = p[Keys.SCROLL_STOP_ENABLED] ?: false,
+        scrollStopOnlyInFocus = p[Keys.SCROLL_STOP_ONLY_FOCUS] ?: true,
+        scrollStopStrictMode = p[Keys.SCROLL_STOP_STRICT] ?: false,
+        scrollStopTriggerMode = p[Keys.SCROLL_STOP_TRIGGER_MODE] ?: if (p[Keys.SCROLL_STOP_ONLY_FOCUS] == false) "ALWAYS_ON" else "FOCUS_OR_SCHEDULES",
+        scrollStopPlatformsCsv = p[Keys.SCROLL_STOP_PLATFORMS_CSV] ?: "INSTAGRAM_REELS,YOUTUBE_SHORTS",
+        scrollStopPausedUntilMillis = p[Keys.SCROLL_STOP_PAUSED_UNTIL] ?: 0L,
+        scrollStopScheduleIdsCsv = p[Keys.SCROLL_STOP_SCHEDULE_IDS] ?: "",
+        scrollStopAllowedWindowEnabled = p[Keys.SCROLL_STOP_ALLOWED_ENABLED] ?: false,
+        scrollStopAllowedStartHour = p[Keys.SCROLL_STOP_ALLOWED_START_H] ?: 20,
+        scrollStopAllowedStartMinute = p[Keys.SCROLL_STOP_ALLOWED_START_M] ?: 0,
+        scrollStopAllowedEndHour = p[Keys.SCROLL_STOP_ALLOWED_END_H] ?: 20,
+        scrollStopAllowedEndMinute = p[Keys.SCROLL_STOP_ALLOWED_END_M] ?: 30,
+        accessibilityDisclosureAccepted = p[Keys.ACCESSIBILITY_DISCLOSURE] ?: false,
+        youtubeStudyModeEnabled = p[Keys.YT_STUDY_MODE] ?: false,
+        youtubeStrictBlockFallback = p[Keys.YT_STRICT_FALLBACK] ?: false,
+        customStudyCategoriesCsv = p[Keys.YT_CUSTOM_CATEGORIES_CSV] ?: "",
+        notificationsEnabled = p[Keys.NOTIF_ENABLED] ?: true,
+        scheduleRemindersEnabled = p[Keys.NOTIF_SCHEDULE] ?: true,
+        scheduleReminderLeadMinutes = (p[Keys.NOTIF_SCHEDULE_LEAD_MIN] ?: 5).coerceIn(5, 30),
+        goalRemindersEnabled = p[Keys.NOTIF_GOAL] ?: true,
+        goalReminderHour = (p[Keys.NOTIF_GOAL_HOUR] ?: 19).coerceIn(15, 22),
+        completionRemindersEnabled = p[Keys.NOTIF_COMPLETION] ?: true,
+        breakRemindersEnabled = p[Keys.NOTIF_BREAK] ?: true,
+        examRemindersEnabled = p[Keys.NOTIF_EXAM] ?: true,
+        examReminderHour = (p[Keys.NOTIF_EXAM_HOUR] ?: 9).coerceIn(6, 20),
+        weeklySummaryRemindersEnabled = p[Keys.NOTIF_WEEKLY_SUMMARY] ?: true,
+        restDaysMask = p[Keys.REST_DAYS_MASK] ?: 0b1000000,
+        totalXp = p[Keys.TOTAL_XP] ?: 0,
+        avatarColorIndex = p[Keys.AVATAR_COLOR] ?: 0,
+        languageCode = p[Keys.LANGUAGE] ?: "en",
+        masterSoundEnabled = p[Keys.MASTER_SOUND] ?: true,
+        uiSoundsEnabled = p[Keys.UI_SOUNDS] ?: true,
+        achievementSoundsEnabled = p[Keys.ACHIEVEMENT_SOUNDS] ?: true,
+        streakSoundsEnabled = p[Keys.STREAK_SOUNDS] ?: true,
+        timerAlarmSoundEnabled = p[Keys.TIMER_ALARM_SOUND] ?: true,
+        selectedAlarmSound = p[Keys.SELECTED_ALARM_SOUND] ?: "SOFT_BELL",
+        alarmVibrationEnabled = p[Keys.ALARM_VIBRATION] ?: true,
+        timerWarningEnabled = p[Keys.TIMER_WARNING_ENABLED] ?: false,
+        timerWarningMinutes = (p[Keys.TIMER_WARNING_MINUTES] ?: 5).coerceIn(1, 30),
+        animationsEnabled = p[Keys.ANIMATIONS_ENABLED] ?: true,
+        reducedMotion = p[Keys.REDUCED_MOTION] ?: false,
+        celebrationEffectsEnabled = p[Keys.CELEBRATION_EFFECTS] ?: true,
+        confettiEnabled = p[Keys.CONFETTI_ENABLED] ?: true,
+        achievementNotificationsEnabled = p[Keys.NOTIF_ACHIEVEMENTS] ?: true,
+        lastDailyGoalCelebratedDayKey = p[Keys.LAST_DAILY_GOAL_CELEBRATED_DAY] ?: "",
+        lastCelebratedStreakMilestone = p[Keys.LAST_STREAK_MILESTONE_CELEBRATED] ?: 0,
+        lastStreakDayKeyCelebrated = p[Keys.LAST_STREAK_DAY_CELEBRATED] ?: ""
+    )
+
     val userPreferences: Flow<UserPreferences> = context.focentraDataStore.data.map { p ->
-        UserPreferences(
-            onboardingCompleted = p[Keys.ONBOARDING_COMPLETED] ?: false,
-            nickname = p[Keys.NICKNAME] ?: "Student",
-            isGuest = p[Keys.IS_GUEST] ?: true,
-            studentCategory = p[Keys.STUDENT_CATEGORY] ?: "School Student",
-            classOrGrade = p[Keys.CLASS_OR_GRADE] ?: "Class 10",
-            boardOrCurriculum = p[Keys.BOARD] ?: "CBSE",
-            examType = p[Keys.EXAM_TYPE] ?: "Board Exams",
-            upcomingExamDateMillis = p[Keys.UPCOMING_EXAM_DATE] ?: 0L,
-            dailyGoalMinutes = p[Keys.DAILY_GOAL_MIN] ?: 240,
-            weeklyGoalMinutes = p[Keys.WEEKLY_GOAL_MIN] ?: 1440,
-            monthlyGoalMinutes = p[Keys.MONTHLY_GOAL_MIN] ?: 6000,
-            dailySessionGoal = p[Keys.DAILY_SESSION_GOAL] ?: 4,
-            weeklyChapterGoal = p[Keys.WEEKLY_CHAPTER_GOAL] ?: 3,
-            preferredSessionMinutes = p[Keys.PREFERRED_SESSION_MIN] ?: 45,
-            shortBreakMinutes = p[Keys.SHORT_BREAK_MIN] ?: 5,
-            longBreakMinutes = p[Keys.LONG_BREAK_MIN] ?: 15,
-            pomodoroCyclesBeforeLong = p[Keys.POMODORO_CYCLES] ?: 4,
-            pomodoroAutoTransition = p[Keys.POMODORO_AUTO_TRANSITION] ?: true,
-            wakeUpTime = p[Keys.WAKE_UP_TIME] ?: "06:30 AM",
-            schoolTiming = p[Keys.SCHOOL_TIMING] ?: "08:00 AM - 02:30 PM",
-            coachingTiming = p[Keys.COACHING_TIMING] ?: "None",
-            preferredStudyWindow = p[Keys.PREFERRED_WINDOW] ?: "Evening",
-            darkModeEnabled = p[Keys.DARK_MODE] ?: true,
-            hapticsEnabled = p[Keys.HAPTICS] ?: true,
-            ambientSoundType = p[Keys.AMBIENT_SOUND] ?: "OFF",
-            soundVolume = p[Keys.SOUND_VOLUME] ?: 0.4f,
-            scrollStopEnabled = p[Keys.SCROLL_STOP_ENABLED] ?: false,
-            scrollStopOnlyInFocus = p[Keys.SCROLL_STOP_ONLY_FOCUS] ?: true,
-            scrollStopStrictMode = p[Keys.SCROLL_STOP_STRICT] ?: false,
-            scrollStopTriggerMode = p[Keys.SCROLL_STOP_TRIGGER_MODE] ?: if (p[Keys.SCROLL_STOP_ONLY_FOCUS] == false) "ALWAYS_ON" else "FOCUS_OR_SCHEDULES",
-            scrollStopPlatformsCsv = p[Keys.SCROLL_STOP_PLATFORMS_CSV] ?: "INSTAGRAM_REELS,YOUTUBE_SHORTS",
-            scrollStopPausedUntilMillis = p[Keys.SCROLL_STOP_PAUSED_UNTIL] ?: 0L,
-            scrollStopScheduleIdsCsv = p[Keys.SCROLL_STOP_SCHEDULE_IDS] ?: "",
-            scrollStopAllowedWindowEnabled = p[Keys.SCROLL_STOP_ALLOWED_ENABLED] ?: false,
-            scrollStopAllowedStartHour = p[Keys.SCROLL_STOP_ALLOWED_START_H] ?: 20,
-            scrollStopAllowedStartMinute = p[Keys.SCROLL_STOP_ALLOWED_START_M] ?: 0,
-            scrollStopAllowedEndHour = p[Keys.SCROLL_STOP_ALLOWED_END_H] ?: 20,
-            scrollStopAllowedEndMinute = p[Keys.SCROLL_STOP_ALLOWED_END_M] ?: 30,
-            accessibilityDisclosureAccepted = p[Keys.ACCESSIBILITY_DISCLOSURE] ?: false,
-            youtubeStudyModeEnabled = p[Keys.YT_STUDY_MODE] ?: false,
-            youtubeStrictBlockFallback = p[Keys.YT_STRICT_FALLBACK] ?: false,
-            customStudyCategoriesCsv = p[Keys.YT_CUSTOM_CATEGORIES_CSV] ?: "",
-            notificationsEnabled = p[Keys.NOTIF_ENABLED] ?: true,
-            scheduleRemindersEnabled = p[Keys.NOTIF_SCHEDULE] ?: true,
-            scheduleReminderLeadMinutes = (p[Keys.NOTIF_SCHEDULE_LEAD_MIN] ?: 5).coerceIn(5, 30),
-            goalRemindersEnabled = p[Keys.NOTIF_GOAL] ?: true,
-            goalReminderHour = (p[Keys.NOTIF_GOAL_HOUR] ?: 19).coerceIn(15, 22),
-            completionRemindersEnabled = p[Keys.NOTIF_COMPLETION] ?: true,
-            breakRemindersEnabled = p[Keys.NOTIF_BREAK] ?: true,
-            examRemindersEnabled = p[Keys.NOTIF_EXAM] ?: true,
-            examReminderHour = (p[Keys.NOTIF_EXAM_HOUR] ?: 9).coerceIn(6, 20),
-            weeklySummaryRemindersEnabled = p[Keys.NOTIF_WEEKLY_SUMMARY] ?: true,
-            restDaysMask = p[Keys.REST_DAYS_MASK] ?: 0b1000000,
-            totalXp = p[Keys.TOTAL_XP] ?: 0,
-            avatarColorIndex = p[Keys.AVATAR_COLOR] ?: 0,
-            languageCode = p[Keys.LANGUAGE] ?: "en"
-        )
+        readUserPreferences(p)
     }
 
     val persistedTimerState: Flow<PersistedTimerState> = context.focentraDataStore.data.map { p ->
@@ -285,64 +347,7 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun updatePreferences(transform: (UserPreferences) -> UserPreferences) {
         context.focentraDataStore.edit { p ->
-            val current = UserPreferences(
-                onboardingCompleted = p[Keys.ONBOARDING_COMPLETED] ?: false,
-                nickname = p[Keys.NICKNAME] ?: "Student",
-                isGuest = p[Keys.IS_GUEST] ?: true,
-                studentCategory = p[Keys.STUDENT_CATEGORY] ?: "School Student",
-                classOrGrade = p[Keys.CLASS_OR_GRADE] ?: "Class 10",
-                boardOrCurriculum = p[Keys.BOARD] ?: "CBSE",
-                examType = p[Keys.EXAM_TYPE] ?: "Board Exams",
-                upcomingExamDateMillis = p[Keys.UPCOMING_EXAM_DATE] ?: 0L,
-                dailyGoalMinutes = p[Keys.DAILY_GOAL_MIN] ?: 240,
-                weeklyGoalMinutes = p[Keys.WEEKLY_GOAL_MIN] ?: 1440,
-                monthlyGoalMinutes = p[Keys.MONTHLY_GOAL_MIN] ?: 6000,
-                dailySessionGoal = p[Keys.DAILY_SESSION_GOAL] ?: 4,
-                weeklyChapterGoal = p[Keys.WEEKLY_CHAPTER_GOAL] ?: 3,
-                preferredSessionMinutes = p[Keys.PREFERRED_SESSION_MIN] ?: 45,
-                shortBreakMinutes = p[Keys.SHORT_BREAK_MIN] ?: 5,
-                longBreakMinutes = p[Keys.LONG_BREAK_MIN] ?: 15,
-                pomodoroCyclesBeforeLong = p[Keys.POMODORO_CYCLES] ?: 4,
-                pomodoroAutoTransition = p[Keys.POMODORO_AUTO_TRANSITION] ?: true,
-                wakeUpTime = p[Keys.WAKE_UP_TIME] ?: "06:30 AM",
-                schoolTiming = p[Keys.SCHOOL_TIMING] ?: "08:00 AM - 02:30 PM",
-                coachingTiming = p[Keys.COACHING_TIMING] ?: "None",
-                preferredStudyWindow = p[Keys.PREFERRED_WINDOW] ?: "Evening",
-                darkModeEnabled = p[Keys.DARK_MODE] ?: true,
-                hapticsEnabled = p[Keys.HAPTICS] ?: true,
-                ambientSoundType = p[Keys.AMBIENT_SOUND] ?: "OFF",
-                soundVolume = p[Keys.SOUND_VOLUME] ?: 0.4f,
-                scrollStopEnabled = p[Keys.SCROLL_STOP_ENABLED] ?: false,
-                scrollStopOnlyInFocus = p[Keys.SCROLL_STOP_ONLY_FOCUS] ?: true,
-                scrollStopStrictMode = p[Keys.SCROLL_STOP_STRICT] ?: false,
-                scrollStopTriggerMode = p[Keys.SCROLL_STOP_TRIGGER_MODE] ?: if (p[Keys.SCROLL_STOP_ONLY_FOCUS] == false) "ALWAYS_ON" else "FOCUS_OR_SCHEDULES",
-                scrollStopPlatformsCsv = p[Keys.SCROLL_STOP_PLATFORMS_CSV] ?: "INSTAGRAM_REELS,YOUTUBE_SHORTS",
-                scrollStopPausedUntilMillis = p[Keys.SCROLL_STOP_PAUSED_UNTIL] ?: 0L,
-                scrollStopScheduleIdsCsv = p[Keys.SCROLL_STOP_SCHEDULE_IDS] ?: "",
-                scrollStopAllowedWindowEnabled = p[Keys.SCROLL_STOP_ALLOWED_ENABLED] ?: false,
-                scrollStopAllowedStartHour = p[Keys.SCROLL_STOP_ALLOWED_START_H] ?: 20,
-                scrollStopAllowedStartMinute = p[Keys.SCROLL_STOP_ALLOWED_START_M] ?: 0,
-                scrollStopAllowedEndHour = p[Keys.SCROLL_STOP_ALLOWED_END_H] ?: 20,
-                scrollStopAllowedEndMinute = p[Keys.SCROLL_STOP_ALLOWED_END_M] ?: 30,
-                accessibilityDisclosureAccepted = p[Keys.ACCESSIBILITY_DISCLOSURE] ?: false,
-                youtubeStudyModeEnabled = p[Keys.YT_STUDY_MODE] ?: false,
-                youtubeStrictBlockFallback = p[Keys.YT_STRICT_FALLBACK] ?: false,
-                customStudyCategoriesCsv = p[Keys.YT_CUSTOM_CATEGORIES_CSV] ?: "",
-                notificationsEnabled = p[Keys.NOTIF_ENABLED] ?: true,
-                scheduleRemindersEnabled = p[Keys.NOTIF_SCHEDULE] ?: true,
-                scheduleReminderLeadMinutes = (p[Keys.NOTIF_SCHEDULE_LEAD_MIN] ?: 5).coerceIn(5, 30),
-                goalRemindersEnabled = p[Keys.NOTIF_GOAL] ?: true,
-                goalReminderHour = (p[Keys.NOTIF_GOAL_HOUR] ?: 19).coerceIn(15, 22),
-                completionRemindersEnabled = p[Keys.NOTIF_COMPLETION] ?: true,
-                breakRemindersEnabled = p[Keys.NOTIF_BREAK] ?: true,
-                examRemindersEnabled = p[Keys.NOTIF_EXAM] ?: true,
-                examReminderHour = (p[Keys.NOTIF_EXAM_HOUR] ?: 9).coerceIn(6, 20),
-                weeklySummaryRemindersEnabled = p[Keys.NOTIF_WEEKLY_SUMMARY] ?: true,
-                restDaysMask = p[Keys.REST_DAYS_MASK] ?: 0b1000000,
-                totalXp = p[Keys.TOTAL_XP] ?: 0,
-                avatarColorIndex = p[Keys.AVATAR_COLOR] ?: 0,
-                languageCode = p[Keys.LANGUAGE] ?: "en"
-            )
+            val current = readUserPreferences(p)
             val updated = transform(current)
             p[Keys.ONBOARDING_COMPLETED] = updated.onboardingCompleted
             p[Keys.NICKNAME] = updated.nickname
@@ -400,6 +405,23 @@ class PreferencesRepository(private val context: Context) {
             p[Keys.TOTAL_XP] = updated.totalXp
             p[Keys.AVATAR_COLOR] = updated.avatarColorIndex
             p[Keys.LANGUAGE] = updated.languageCode
+            p[Keys.MASTER_SOUND] = updated.masterSoundEnabled
+            p[Keys.UI_SOUNDS] = updated.uiSoundsEnabled
+            p[Keys.ACHIEVEMENT_SOUNDS] = updated.achievementSoundsEnabled
+            p[Keys.STREAK_SOUNDS] = updated.streakSoundsEnabled
+            p[Keys.TIMER_ALARM_SOUND] = updated.timerAlarmSoundEnabled
+            p[Keys.SELECTED_ALARM_SOUND] = updated.selectedAlarmSound
+            p[Keys.ALARM_VIBRATION] = updated.alarmVibrationEnabled
+            p[Keys.TIMER_WARNING_ENABLED] = updated.timerWarningEnabled
+            p[Keys.TIMER_WARNING_MINUTES] = updated.timerWarningMinutes.coerceIn(1, 30)
+            p[Keys.ANIMATIONS_ENABLED] = updated.animationsEnabled
+            p[Keys.REDUCED_MOTION] = updated.reducedMotion
+            p[Keys.CELEBRATION_EFFECTS] = updated.celebrationEffectsEnabled
+            p[Keys.CONFETTI_ENABLED] = updated.confettiEnabled
+            p[Keys.NOTIF_ACHIEVEMENTS] = updated.achievementNotificationsEnabled
+            p[Keys.LAST_DAILY_GOAL_CELEBRATED_DAY] = updated.lastDailyGoalCelebratedDayKey
+            p[Keys.LAST_STREAK_MILESTONE_CELEBRATED] = updated.lastCelebratedStreakMilestone
+            p[Keys.LAST_STREAK_DAY_CELEBRATED] = updated.lastStreakDayKeyCelebrated
         }
     }
 

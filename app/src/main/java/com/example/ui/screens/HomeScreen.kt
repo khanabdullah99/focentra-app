@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LocalFireDepartment
@@ -72,6 +74,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.domain.FocusCoachEngine
 import com.example.domain.TimeUtils
 import com.example.ui.FocentraViewModel
+import com.example.ui.components.FocentraAnimatedFlame
 import com.example.ui.components.FocentraBackdrop
 import com.example.ui.components.FocentraCard
 import com.example.ui.components.FocentraHeroCard
@@ -151,6 +154,10 @@ fun HomeScreen(
 
     val (currentStreak, bestStreak) = remember(sessions, prefs.restDaysMask, todayKey) {
         TimeUtils.computeStreaks(sessions, prefs.restDaysMask)
+    }
+
+    LaunchedEffect(todayMinutes, currentStreak, sessions.size) {
+        vm.checkAndQueueCelebrations()
     }
 
     var selectedWeekOffset by remember { mutableIntStateOf(0) } // 0 = This week, 1 = Last week
@@ -398,6 +405,12 @@ fun HomeScreen(
 
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 GlassCircleIconButton(
+                                    icon = Icons.Default.EmojiEvents,
+                                    contentDescription = "Achievements",
+                                    onClick = { onNavigate(FocentraRoutes.ACHIEVEMENTS) },
+                                    testTag = "home_achievements_button"
+                                )
+                                GlassCircleIconButton(
                                     icon = Icons.Default.Notifications,
                                     contentDescription = "Notifications",
                                     onClick = { onNavigate(FocentraRoutes.NOTIFICATIONS) },
@@ -538,14 +551,48 @@ fun HomeScreen(
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            DashboardKpi(
-                                value = "${currentStreak}d",
-                                label = "Streak",
-                                valueColor = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onNavigate(FocentraRoutes.ACHIEVEMENTS) }
+                                    .padding(vertical = 4.dp)
+                                    .testTag("home_streak_kpi"),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    FocentraAnimatedFlame(
+                                        streakDays = currentStreak,
+                                        size = 20.dp
+                                    )
+                                    Text(
+                                        text = "${currentStreak}d",
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontFamily = MonoFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Streak",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
                             DashboardKpi(
                                 value = "$todaySessionCount",
                                 label = "Sessions",

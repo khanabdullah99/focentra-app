@@ -78,10 +78,17 @@ import com.example.ui.screens.PrivacyPermissionsScreen
 import com.example.ui.screens.ProfileSettingsScreen
 import com.example.ui.screens.ScrollStopScreen
 import com.example.ui.screens.FocentraSplashScreen
+import com.example.ui.screens.SoundAnimationSettingsScreen
 import com.example.ui.screens.StudyArenaScreen
 import com.example.ui.screens.SubjectsScreen
+import com.example.ui.components.AchievementUnlockOverlay
+import com.example.ui.components.DailyGoalCompleteOverlay
+import com.example.ui.components.FocentraMotionConfig
+import com.example.ui.components.LocalFocentraMotionConfig
+import com.example.ui.components.StreakMilestoneOverlay
 import com.example.ui.theme.FocentraTheme
 import com.example.ui.theme.FocentraThemeTokens
+import androidx.compose.runtime.CompositionLocalProvider
 
 class MainActivity : ComponentActivity() {
     private val pendingOpenTab = mutableStateOf<String?>(null)
@@ -94,7 +101,8 @@ class MainActivity : ComponentActivity() {
             app,
             app.container.repository,
             app.container.sessionManager,
-            app.container.ambientSoundEngine
+            app.container.ambientSoundEngine,
+            app.container.soundManager
         )
         pendingOpenTab.value = intent?.getStringExtra("open_tab")
 
@@ -214,6 +222,25 @@ private fun FocentraMainShell(
         }
     }
 
+    val prefs by vm.preferences.collectAsStateWithLifecycle()
+    val pendingGoal by vm.pendingDailyGoalCelebration.collectAsStateWithLifecycle()
+    val pendingStreak by vm.pendingStreakCelebration.collectAsStateWithLifecycle()
+    val pendingAchievement by vm.pendingAchievementCelebration.collectAsStateWithLifecycle()
+
+    val motionConfig = remember(
+        prefs.animationsEnabled,
+        prefs.reducedMotion,
+        prefs.celebrationEffectsEnabled,
+        prefs.confettiEnabled
+    ) {
+        FocentraMotionConfig(
+            animationsEnabled = prefs.animationsEnabled,
+            reducedMotion = prefs.reducedMotion,
+            celebrationEffectsEnabled = prefs.celebrationEffectsEnabled,
+            confettiEnabled = prefs.confettiEnabled
+        )
+    }
+
     LaunchedEffect(pendingTab) {
         when (pendingTab) {
             "focus" -> {
@@ -228,6 +255,10 @@ private fun FocentraMainShell(
                 navigateTo(FocentraRoutes.INSIGHTS)
                 onTabHandled()
             }
+            "achievements" -> {
+                navigateTo(FocentraRoutes.ACHIEVEMENTS)
+                onTabHandled()
+            }
             null -> Unit
             else -> onTabHandled()
         }
@@ -235,89 +266,121 @@ private fun FocentraMainShell(
 
     val ext = FocentraThemeTokens.colors
 
-    Scaffold(
-        containerColor = ext.bgBottom,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        bottomBar = {
-            if (showBottomBar) {
-                FocentraFloatingDock(
-                    leftItems = listOf(
-                        DockNavItem(FocentraRoutes.HOME, "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
-                        DockNavItem(FocentraRoutes.PLANNER, "Planner", Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth, "nav_planner")
-                    ),
-                    rightItems = listOf(
-                        DockNavItem(FocentraRoutes.ARENA, "Arena", Icons.Filled.Groups, Icons.Outlined.Groups, "nav_arena"),
-                        DockNavItem(FocentraRoutes.INSIGHTS, "Insights", Icons.Filled.BarChart, Icons.Outlined.BarChart, "nav_insights")
-                    ),
-                    centerItem = DockNavItem(FocentraRoutes.FOCUS, "Focus", Icons.Filled.Timer, Icons.Outlined.Timer, "nav_focus"),
-                    currentRoute = currentRoute,
-                    onSelect = navigateTo
-                )
-            }
-        }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .statusBarsPadding()
-        ) {
-            NavHost(
-                navController = navController,
-                startDestination = FocentraRoutes.HOME,
-                enterTransition = { fadeIn(animationSpec = tween(200)) },
-                exitTransition = { fadeOut(animationSpec = tween(160)) },
-                popEnterTransition = { fadeIn(animationSpec = tween(200)) },
-                popExitTransition = { fadeOut(animationSpec = tween(160)) }
-            ) {
-                composable(FocentraRoutes.HOME) { HomeScreen(vm, navigateTo) }
-                composable(FocentraRoutes.PLANNER) { PlannerScreen(vm, navigateTo) }
-                composable(FocentraRoutes.FOCUS) { FocusScreen(vm, navigateTo) }
-                composable(FocentraRoutes.ARENA) { StudyArenaScreen(vm, navigateTo) }
-                composable(FocentraRoutes.INSIGHTS) { InsightsScreen(vm, navigateTo) }
+    CompositionLocalProvider(LocalFocentraMotionConfig provides motionConfig) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Scaffold(
+                containerColor = ext.bgBottom,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                bottomBar = {
+                    if (showBottomBar) {
+                        FocentraFloatingDock(
+                            leftItems = listOf(
+                                DockNavItem(FocentraRoutes.HOME, "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
+                                DockNavItem(FocentraRoutes.PLANNER, "Planner", Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth, "nav_planner")
+                            ),
+                            rightItems = listOf(
+                                DockNavItem(FocentraRoutes.ARENA, "Arena", Icons.Filled.Groups, Icons.Outlined.Groups, "nav_arena"),
+                                DockNavItem(FocentraRoutes.INSIGHTS, "Insights", Icons.Filled.BarChart, Icons.Outlined.BarChart, "nav_insights")
+                            ),
+                            centerItem = DockNavItem(FocentraRoutes.FOCUS, "Focus", Icons.Filled.Timer, Icons.Outlined.Timer, "nav_focus"),
+                            currentRoute = currentRoute,
+                            onSelect = navigateTo
+                        )
+                    }
+                }
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .statusBarsPadding()
+                ) {
+                    NavHost(
+                        navController = navController,
+                        startDestination = FocentraRoutes.HOME,
+                        enterTransition = { fadeIn(animationSpec = tween(motionConfig.durationMs(200))) },
+                        exitTransition = { fadeOut(animationSpec = tween(motionConfig.durationMs(160))) },
+                        popEnterTransition = { fadeIn(animationSpec = tween(motionConfig.durationMs(200))) },
+                        popExitTransition = { fadeOut(animationSpec = tween(motionConfig.durationMs(160))) }
+                    ) {
+                        composable(FocentraRoutes.HOME) { HomeScreen(vm, navigateTo) }
+                        composable(FocentraRoutes.PLANNER) { PlannerScreen(vm, navigateTo) }
+                        composable(FocentraRoutes.FOCUS) { FocusScreen(vm, navigateTo) }
+                        composable(FocentraRoutes.ARENA) { StudyArenaScreen(vm, navigateTo) }
+                        composable(FocentraRoutes.INSIGHTS) { InsightsScreen(vm, navigateTo) }
 
-                composable(FocentraRoutes.FOCUS_SHIELD) {
-                    FocusShieldScreen(vm, onBack = { navController.popBackStack() }, onNavigate = navigateTo)
+                        composable(FocentraRoutes.FOCUS_SHIELD) {
+                            FocusShieldScreen(vm, onBack = { navController.popBackStack() }, onNavigate = navigateTo)
+                        }
+                        composable(FocentraRoutes.APP_SELECTION) {
+                            AppSelectionScreen(vm, onBack = { navController.popBackStack() })
+                        }
+                        composable(FocentraRoutes.BLOCKING_SCHEDULES) {
+                            BlockingSchedulesScreen(vm, onBack = { navController.popBackStack() })
+                        }
+                        composable(FocentraRoutes.SCROLL_STOP) {
+                            ScrollStopScreen(vm, onBack = { navController.popBackStack() }, onNavigate = navigateTo)
+                        }
+                        composable(FocentraRoutes.LEARN_TUBE) {
+                            LearnTubeScreen(vm, onBack = { navController.popBackStack() }, onNavigate = navigateTo)
+                        }
+                        composable(FocentraRoutes.SUBJECTS) {
+                            SubjectsScreen(vm, onBack = { navController.popBackStack() })
+                        }
+                        composable(FocentraRoutes.DISTRACTION_JOURNAL) {
+                            DistractionJournalScreen(vm, onBack = { navController.popBackStack() })
+                        }
+                        composable(FocentraRoutes.FOCUS_COACH) {
+                            FocusCoachScreen(vm, onBack = { navController.popBackStack() }, onNavigate = navigateTo)
+                        }
+                        composable(FocentraRoutes.EXAM_PREP) {
+                            ExamPrepScreen(vm, onBack = { navController.popBackStack() }, onNavigate = navigateTo)
+                        }
+                        composable(FocentraRoutes.ACHIEVEMENTS) {
+                            AchievementsScreen(vm, onBack = { navController.popBackStack() })
+                        }
+                        composable(FocentraRoutes.DAILY_GOALS) {
+                            DailyGoalsScreen(vm, onBack = { navController.popBackStack() })
+                        }
+                        composable(FocentraRoutes.PROFILE_SETTINGS) {
+                            ProfileSettingsScreen(vm, onBack = { navController.popBackStack() }, onNavigate = navigateTo)
+                        }
+                        composable(FocentraRoutes.PRIVACY_PERMISSIONS) {
+                            PrivacyPermissionsScreen(vm, onBack = { navController.popBackStack() })
+                        }
+                        composable(FocentraRoutes.NOTIFICATIONS) {
+                            NotificationsScreen(vm, onBack = { navController.popBackStack() })
+                        }
+                        composable(FocentraRoutes.SOUND_ANIMATIONS) {
+                            SoundAnimationSettingsScreen(vm, onBack = { navController.popBackStack() })
+                        }
+                    }
                 }
-                composable(FocentraRoutes.APP_SELECTION) {
-                    AppSelectionScreen(vm, onBack = { navController.popBackStack() })
-                }
-                composable(FocentraRoutes.BLOCKING_SCHEDULES) {
-                    BlockingSchedulesScreen(vm, onBack = { navController.popBackStack() })
-                }
-                composable(FocentraRoutes.SCROLL_STOP) {
-                    ScrollStopScreen(vm, onBack = { navController.popBackStack() }, onNavigate = navigateTo)
-                }
-                composable(FocentraRoutes.LEARN_TUBE) {
-                    LearnTubeScreen(vm, onBack = { navController.popBackStack() }, onNavigate = navigateTo)
-                }
-                composable(FocentraRoutes.SUBJECTS) {
-                    SubjectsScreen(vm, onBack = { navController.popBackStack() })
-                }
-                composable(FocentraRoutes.DISTRACTION_JOURNAL) {
-                    DistractionJournalScreen(vm, onBack = { navController.popBackStack() })
-                }
-                composable(FocentraRoutes.FOCUS_COACH) {
-                    FocusCoachScreen(vm, onBack = { navController.popBackStack() }, onNavigate = navigateTo)
-                }
-                composable(FocentraRoutes.EXAM_PREP) {
-                    ExamPrepScreen(vm, onBack = { navController.popBackStack() }, onNavigate = navigateTo)
-                }
-                composable(FocentraRoutes.ACHIEVEMENTS) {
-                    AchievementsScreen(vm, onBack = { navController.popBackStack() })
-                }
-                composable(FocentraRoutes.DAILY_GOALS) {
-                    DailyGoalsScreen(vm, onBack = { navController.popBackStack() })
-                }
-                composable(FocentraRoutes.PROFILE_SETTINGS) {
-                    ProfileSettingsScreen(vm, onBack = { navController.popBackStack() }, onNavigate = navigateTo)
-                }
-                composable(FocentraRoutes.PRIVACY_PERMISSIONS) {
-                    PrivacyPermissionsScreen(vm, onBack = { navController.popBackStack() })
-                }
-                composable(FocentraRoutes.NOTIFICATIONS) {
-                    NotificationsScreen(vm, onBack = { navController.popBackStack() })
-                }
+            }
+
+            // Global celebration overlays (respecting reduced motion & celebration toggles)
+            pendingGoal?.let { (studiedMins, goalMins, sessCount) ->
+                DailyGoalCompleteOverlay(
+                    studiedMinutes = studiedMins,
+                    goalMinutes = goalMins,
+                    sessionsCompleted = sessCount,
+                    onDismiss = { vm.dismissDailyGoalCelebration() }
+                )
+            } ?: pendingStreak?.let { (milestoneDays, bestStreak) ->
+                StreakMilestoneOverlay(
+                    milestoneDays = milestoneDays,
+                    bestStreak = bestStreak,
+                    onDismiss = { vm.dismissStreakCelebration() }
+                )
+            } ?: pendingAchievement?.let { ach ->
+                AchievementUnlockOverlay(
+                    achievement = ach,
+                    onDismiss = { vm.dismissAchievementCelebration() },
+                    onViewCenter = {
+                        vm.dismissAchievementCelebration()
+                        navigateTo(FocentraRoutes.ACHIEVEMENTS)
+                    }
+                )
             }
         }
     }

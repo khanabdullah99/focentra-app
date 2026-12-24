@@ -8,58 +8,31 @@
         "name": { "type": "string", "description": "Room title (2-60 chars)." },
         "category": {
           "type": "string",
-          "enum": [
-            "Class 10 CBSE",
-            "Class 12 Science",
-            "JEE Preparation",
-            "NEET Preparation",
-            "Mathematics Focus",
-            "Physics Focus",
-            "General Study"
-          ]
+          "enum": ["Class 10 CBSE", "Class 12 Science", "JEE Preparation", "NEET Preparation", "Mathematics Focus", "Physics Focus", "General Study"]
         },
         "subject": { "type": "string", "description": "Primary subject label (2-40 chars)." },
         "examTag": { "type": "string", "description": "Exam track label (2-20 chars)." },
         "hostUid": { "type": "string", "description": "Immutable Firebase Auth UID of the room host." },
         "hostNickname": { "type": "string", "description": "Host nickname only (2-24 chars)." },
         "durationMinutes": { "type": "integer", "description": "Session block duration in minutes (15-180)." },
-        "privateRoom": { "type": "boolean", "description": "Whether room access requires an invite code." },
-        "featured": { "type": "boolean", "description": "Always false on client create." },
+        "privateRoom": { "type": "boolean" },
+        "featured": { "type": "boolean" },
         "status": { "type": "string", "enum": ["OPEN", "ACTIVE", "COMPLETED"] },
-        "memberUids": { "type": "array", "description": "Bounded list of current member UIDs (max 25)." },
-        "bannedUids": { "type": "array", "description": "Bounded list of banned UIDs controlled by host (max 50)." },
-        "participants": { "type": "object", "description": "Bounded map of uid -> {nickname, status, subject, avatarColorIndex, joinedAtMillis, lastSeenMillis}." },
-        "participantCount": { "type": "integer", "description": "Current connected participant count (0-25)." },
-        "timerDurationSeconds": { "type": "integer", "description": "Duration of active room timer in seconds (0-10800)." },
-        "timerStartedAt": { "type": "string", "format": "date-time", "description": "Optional serverTimestamp when room timer started." },
-        "timerEndsAtMillis": { "type": "integer", "description": "Epoch ms when current room timer ends, or 0." },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+        "memberUids": { "type": "array" },
+        "bannedUids": { "type": "array" },
+        "participants": { "type": "object" },
+        "participantCount": { "type": "integer" },
+        "timerDurationSeconds": { "type": "integer" },
+        "timerStartedAt": { "type": "string", "format": "date-time" },
+        "timerEndsAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "name",
-        "category",
-        "subject",
-        "examTag",
-        "hostUid",
-        "hostNickname",
-        "durationMinutes",
-        "privateRoom",
-        "featured",
-        "status",
-        "memberUids",
-        "bannedUids",
-        "participants",
-        "participantCount",
-        "timerDurationSeconds",
-        "timerEndsAtMillis",
-        "createdAt",
-        "updatedAt"
-      ]
+      "required": ["name", "category", "subject", "examTag", "hostUid", "hostNickname", "durationMinutes", "privateRoom", "featured", "status", "memberUids", "bannedUids", "participants", "participantCount", "timerDurationSeconds", "timerEndsAtMillis", "createdAt", "updatedAt"]
     },
     "ArenaInviteCode": {
       "title": "ArenaInviteCode",
-      "description": "Direct-lookup private room invitation code (list disabled to prevent enumeration).",
+      "description": "Direct-lookup private room invitation code.",
       "type": "object",
       "properties": {
         "roomId": { "type": "string" },
@@ -88,7 +61,7 @@
     },
     "ArenaReaction": {
       "title": "ArenaReaction",
-      "description": "Preset-only positive reaction inside a study room (no free-text DMs).",
+      "description": "Preset-only positive reaction inside a study room.",
       "type": "object",
       "properties": {
         "roomId": { "type": "string" },
@@ -128,32 +101,11 @@
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "userId",
-        "nickname",
-        "avatarColorIndex",
-        "friendCode",
-        "dailyMinutes",
-        "weeklyMinutes",
-        "monthlyMinutes",
-        "dailyKey",
-        "weekKey",
-        "monthKey",
-        "streakDays",
-        "goalsCompleted",
-        "totalFocusHours",
-        "score",
-        "topSubject",
-        "subjectMinutes",
-        "badges",
-        "status",
-        "createdAt",
-        "updatedAt"
-      ]
+      "required": ["userId", "nickname", "avatarColorIndex", "friendCode", "dailyMinutes", "weeklyMinutes", "monthlyMinutes", "dailyKey", "weekKey", "monthKey", "streakDays", "goalsCompleted", "totalFocusHours", "score", "topSubject", "subjectMinutes", "badges", "status", "createdAt", "updatedAt"]
     },
     "ArenaFriendCode": {
       "title": "ArenaFriendCode",
-      "description": "Direct-lookup 6-char friend code mapping to nickname-only UID (list disabled).",
+      "description": "Direct-lookup 6-char friend code mapping to nickname-only UID.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -165,7 +117,7 @@
     },
     "ArenaFriendLink": {
       "title": "ArenaFriendLink",
-      "description": "Owner-scoped friend connection added via friend code.",
+      "description": "Owner-scoped friend connection.",
       "type": "object",
       "properties": {
         "friendUid": { "type": "string" },
@@ -193,7 +145,7 @@
     },
     "ArenaSafetySettings": {
       "title": "ArenaSafetySettings",
-      "description": "Per-user safety & privacy controls (blocked UIDs, DMs disabled by default).",
+      "description": "Per-user safety and privacy controls.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -203,23 +155,260 @@
       },
       "required": ["userId", "blockedUids", "dmsDisabled", "updatedAt"]
     },
+    "ArenaProfile": {
+      "title": "ArenaProfile",
+      "description": "Student social profile containing no private PII (no email, phone, address, DOB, or precise location).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "username": { "type": "string" },
+        "displayName": { "type": "string" },
+        "avatarId": { "type": "string" },
+        "bio": { "type": "string" },
+        "friendCode": { "type": "string" },
+        "interests": { "type": "array" },
+        "subjects": { "type": "array" },
+        "pinnedBadges": { "type": "array" },
+        "visibility": { "type": "string", "enum": ["PRIVATE", "FRIENDS", "DISCOVERABLE"] },
+        "shareStreak": { "type": "boolean" },
+        "shareActivity": { "type": "boolean" },
+        "shareInRankings": { "type": "boolean" },
+        "currentStreak": { "type": "integer" },
+        "highestStreak": { "type": "integer" },
+        "totalFocusMinutes": { "type": "integer" },
+        "completedSessions": { "type": "integer" },
+        "weeklyFocusMinutes": { "type": "integer" },
+        "goalsCompleted": { "type": "integer" },
+        "unlockedAchievementCount": { "type": "integer" },
+        "activeDaysCsv": { "type": "string" },
+        "friendCount": { "type": "integer" },
+        "accountStatus": { "type": "string", "enum": ["ACTIVE", "RESTRICTED"] },
+        "joinedAtMillis": { "type": "integer" },
+        "usernameChangedAtMillis": { "type": "integer" },
+        "rulesAcceptedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "username", "displayName", "avatarId", "bio", "friendCode", "interests", "subjects", "pinnedBadges", "visibility", "shareStreak", "shareActivity", "shareInRankings", "currentStreak", "highestStreak", "totalFocusMinutes", "completedSessions", "weeklyFocusMinutes", "goalsCompleted", "unlockedAchievementCount", "activeDaysCsv", "friendCount", "accountStatus", "joinedAtMillis", "usernameChangedAtMillis", "rulesAcceptedAtMillis", "createdAt", "updatedAt"]
+    },
+    "ArenaUsername": {
+      "title": "ArenaUsername",
+      "description": "Direct-lookup username reservation enforcing uniqueness without allowing enumeration.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "avatarId": { "type": "string" },
+        "friendCode": { "type": "string" },
+        "discoverable": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "avatarId", "friendCode", "discoverable", "createdAt"]
+    },
+    "ArenaFriendRequest": {
+      "title": "ArenaFriendRequest",
+      "description": "Mutual-consent friend request between two students.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderUsername": { "type": "string" },
+        "senderAvatarId": { "type": "string" },
+        "senderCode": { "type": "string" },
+        "receiverUid": { "type": "string" },
+        "receiverName": { "type": "string" },
+        "receiverUsername": { "type": "string" },
+        "receiverAvatarId": { "type": "string" },
+        "receiverCode": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "REJECTED", "CANCELLED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderUid", "senderName", "senderUsername", "senderAvatarId", "senderCode", "receiverUid", "receiverName", "receiverUsername", "receiverAvatarId", "receiverCode", "participantUids", "status", "createdAt", "updatedAt"]
+    },
+    "ArenaFriendship": {
+      "title": "ArenaFriendship",
+      "description": "Verified mutual friendship required before private messaging.",
+      "type": "object",
+      "properties": {
+        "userIds": { "type": "array" },
+        "names": { "type": "object" },
+        "usernames": { "type": "object" },
+        "avatars": { "type": "object" },
+        "codes": { "type": "object" },
+        "status": { "type": "string", "enum": ["ACTIVE"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userIds", "names", "usernames", "avatars", "codes", "status", "createdAt"]
+    },
+    "ArenaConversation": {
+      "title": "ArenaConversation",
+      "description": "Friend-only 1:1 text conversation metadata.",
+      "type": "object",
+      "properties": {
+        "participantIds": { "type": "array" },
+        "participantNames": { "type": "object" },
+        "participantAvatars": { "type": "object" },
+        "lastMessage": { "type": "string" },
+        "lastSenderUid": { "type": "string" },
+        "lastMessageAtMillis": { "type": "integer" },
+        "readByMillis": { "type": "object" },
+        "blockedBy": { "type": "array" },
+        "status": { "type": "string", "enum": ["ACTIVE", "BLOCKED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["participantIds", "participantNames", "participantAvatars", "lastMessage", "lastSenderUid", "lastMessageAtMillis", "readByMillis", "blockedBy", "status", "createdAt", "updatedAt"]
+    },
+    "ArenaMessage": {
+      "title": "ArenaMessage",
+      "description": "Text-only message inside an accepted friend conversation (no files, links, or phone numbers).",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "messageType": { "type": "string", "enum": ["TEXT", "STARTER"] },
+        "memberUids": { "type": "array" },
+        "reactions": { "type": "object" },
+        "moderationStatus": { "type": "string", "enum": ["CLEAN", "FLAGGED"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "senderUid", "senderName", "text", "messageType", "memberUids", "reactions", "moderationStatus", "createdAt"]
+    },
+    "ArenaGroup": {
+      "title": "ArenaGroup",
+      "description": "Student study community group with role controls and private/public visibility.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "avatarKey": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "subject": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "rulesText": { "type": "string" },
+        "announcement": { "type": "string" },
+        "inviteCode": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "PRIVATE"] },
+        "memberLimit": { "type": "integer" },
+        "memberCount": { "type": "integer" },
+        "memberUids": { "type": "array" },
+        "moderatorUids": { "type": "array" },
+        "pendingUids": { "type": "array" },
+        "bannedUids": { "type": "array" },
+        "memberNames": { "type": "object" },
+        "memberScores": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "avatarKey", "description", "category", "subject", "ownerId", "ownerName", "rulesText", "announcement", "inviteCode", "visibility", "memberLimit", "memberCount", "memberUids", "moderatorUids", "pendingUids", "bannedUids", "memberNames", "memberScores", "createdAt", "updatedAt"]
+    },
+    "ArenaGroupMessage": {
+      "title": "ArenaGroupMessage",
+      "description": "Member-only discussion message inside a study community.",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupId", "senderUid", "senderName", "text", "memberUids", "createdAt"]
+    },
+    "ArenaChallenge": {
+      "title": "ArenaChallenge",
+      "description": "Healthy friendly study challenge backed by real focus/consistency records.",
+      "type": "object",
+      "properties": {
+        "creatorId": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "challengeType": { "type": "string", "enum": ["FOCUS_SESSIONS", "CONSISTENCY", "DAILY_GOAL", "WEEKLY_FOCUS", "SUBJECT", "REVISION", "GROUP"] },
+        "subject": { "type": "string" },
+        "groupId": { "type": "string" },
+        "targetValue": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["FRIENDS", "GROUP", "PUBLIC"] },
+        "startAtMillis": { "type": "integer" },
+        "endAtMillis": { "type": "integer" },
+        "participantUids": { "type": "array" },
+        "invitedUids": { "type": "array" },
+        "participantNames": { "type": "object" },
+        "participantProgress": { "type": "object" },
+        "status": { "type": "string", "enum": ["ACTIVE", "COMPLETED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["creatorId", "creatorName", "title", "description", "challengeType", "subject", "targetValue", "visibility", "startAtMillis", "endAtMillis", "participantUids", "invitedUids", "participantNames", "participantProgress", "status", "createdAt", "updatedAt"]
+    },
+    "ArenaActivity": {
+      "title": "ArenaActivity",
+      "description": "Shared milestone feed event with positive-only reactions.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actorAvatarId": { "type": "string" },
+        "activityType": { "type": "string", "enum": ["ACHIEVEMENT", "STREAK", "DAILY_GOAL", "WEEKLY_TARGET", "CHALLENGE", "ROOM"] },
+        "summary": { "type": "string" },
+        "badgeCode": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["FRIENDS", "PUBLIC"] },
+        "audienceUids": { "type": "array" },
+        "reactionCounts": { "type": "object" },
+        "reactedBy": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorName", "actorAvatarId", "activityType", "summary", "visibility", "audienceUids", "reactionCounts", "reactedBy", "createdAt"]
+    },
+    "ArenaNotification": {
+      "title": "ArenaNotification",
+      "description": "Recipient-scoped in-app social notification.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "eventType": { "type": "string", "enum": ["FRIEND_REQUEST", "FRIEND_ACCEPTED", "MESSAGE", "CHALLENGE_INVITE", "CHALLENGE_COMPLETE", "ROOM_INVITE", "GROUP_JOIN", "MILESTONE"] },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "relatedEntityId": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "senderUid", "senderName", "eventType", "title", "body", "relatedEntityId", "read", "createdAt"]
+    },
     "ArenaReport": {
       "title": "ArenaReport",
-      "description": "Private minor-safety report readable only by its reporter.",
+      "description": "Private minor-safety report readable by reporter and authorized moderators only.",
       "type": "object",
       "properties": {
         "reporterUid": { "type": "string" },
         "reportedUid": { "type": "string" },
         "roomId": { "type": "string" },
-        "reason": {
-          "type": "string",
-          "enum": ["INAPPROPRIATE_NICKNAME", "SPAM_REACTIONS", "IMPERSONATION", "DISRUPTIVE_BEHAVIOR", "OTHER"]
-        },
+        "contentType": { "type": "string", "enum": ["USER", "PROFILE", "MESSAGE", "GROUP", "ROOM", "CHALLENGE"] },
+        "contentRef": { "type": "string" },
+        "reason": { "type": "string", "enum": ["INAPPROPRIATE_NICKNAME", "SPAM_REACTIONS", "IMPERSONATION", "DISRUPTIVE_BEHAVIOR", "HARASSMENT", "PRIVACY_VIOLATION", "INAPPROPRIATE_CONTENT", "OTHER"] },
         "note": { "type": "string" },
-        "status": { "type": "string", "enum": ["SUBMITTED"] },
+        "status": { "type": "string", "enum": ["SUBMITTED", "REVIEWED", "ACTION_TAKEN", "DISMISSED"] },
+        "moderatorNote": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["reporterUid", "reportedUid", "reason", "status", "createdAt"]
+    },
+    "ArenaModerator": {
+      "title": "ArenaModerator",
+      "description": "Read-only server-provisioned moderator marker; clients cannot grant themselves moderator access.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["MODERATOR", "ADMIN"] }
+      },
+      "required": ["role"]
     }
   },
   "firestore": {
@@ -232,6 +421,18 @@
     "/users/{userId}/friends/{friendUid}": { "schema": { "$ref": "#/entities/ArenaFriendLink" }, "description": "Owner-scoped friends list." },
     "/users/{userId}/verified_sessions/{sessionKey}": { "schema": { "$ref": "#/entities/VerifiedArenaSession" }, "description": "Immutable session submission deduplication records." },
     "/users/{userId}/safety_settings/{docId}": { "schema": { "$ref": "#/entities/ArenaSafetySettings" }, "description": "Owner-scoped block list and privacy controls." },
-    "/arena_reports/{reportId}": { "schema": { "$ref": "#/entities/ArenaReport" }, "description": "Private moderation reports." }
+    "/arena_profiles/{userId}": { "schema": { "$ref": "#/entities/ArenaProfile" }, "description": "Student social profiles with visibility controls and zero private PII." },
+    "/arena_usernames/{username}": { "schema": { "$ref": "#/entities/ArenaUsername" }, "description": "Direct-lookup username reservation map." },
+    "/arena_friend_requests/{requestId}": { "schema": { "$ref": "#/entities/ArenaFriendRequest" }, "description": "Mutual-consent friend requests." },
+    "/arena_friendships/{friendshipId}": { "schema": { "$ref": "#/entities/ArenaFriendship" }, "description": "Mutual friendships unlocking 1:1 messaging." },
+    "/arena_conversations/{conversationId}": { "schema": { "$ref": "#/entities/ArenaConversation" }, "description": "Friend-only private conversations." },
+    "/arena_conversations/{conversationId}/messages/{messageId}": { "schema": { "$ref": "#/entities/ArenaMessage" }, "description": "Private friend chat messages." },
+    "/arena_groups/{groupId}": { "schema": { "$ref": "#/entities/ArenaGroup" }, "description": "Study communities with owner/moderator/member roles." },
+    "/arena_groups/{groupId}/messages/{messageId}": { "schema": { "$ref": "#/entities/ArenaGroupMessage" }, "description": "Member-only community discussion messages." },
+    "/arena_challenges/{challengeId}": { "schema": { "$ref": "#/entities/ArenaChallenge" }, "description": "Friendly study challenges with healthy daily caps." },
+    "/arena_activity/{activityId}": { "schema": { "$ref": "#/entities/ArenaActivity" }, "description": "Shared study milestone feed." },
+    "/arena_notifications/{notificationId}": { "schema": { "$ref": "#/entities/ArenaNotification" }, "description": "Recipient-scoped in-app social notifications." },
+    "/arena_reports/{reportId}": { "schema": { "$ref": "#/entities/ArenaReport" }, "description": "Private moderation reports." },
+    "/arena_moderators/{userId}": { "schema": { "$ref": "#/entities/ArenaModerator" }, "description": "Server-assigned moderator roles (client write denied)." }
   }
 }

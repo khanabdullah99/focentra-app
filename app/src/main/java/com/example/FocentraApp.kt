@@ -6,6 +6,7 @@ import com.example.data.local.PreferencesRepository
 import com.example.data.repository.FocentraRepository
 import com.example.domain.FocusSessionManager
 import com.example.services.AmbientSoundEngine
+import com.example.services.FocentraSoundManager
 import com.example.services.NotificationHelper
 
 class AppContainer(application: Application) {
@@ -16,6 +17,7 @@ class AppContainer(application: Application) {
     }
     val sessionManager: FocusSessionManager by lazy { FocusSessionManager(repository) }
     val ambientSoundEngine: AmbientSoundEngine by lazy { AmbientSoundEngine() }
+    val soundManager: FocentraSoundManager by lazy { FocentraSoundManager(application) }
 }
 
 class FocentraApp : Application() {

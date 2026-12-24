@@ -3,6 +3,7 @@ package com.example.data.repository
 import android.content.Context
 import androidx.room.withTransaction
 import com.example.data.local.AchievementEntity
+import com.example.data.local.AchievementEventEntity
 import com.example.data.local.BlockedAppRuleEntity
 import com.example.data.local.BlockingScheduleEntity
 import com.example.data.local.ChapterEntity
@@ -19,6 +20,8 @@ import com.example.data.local.StudyRoomEntity
 import com.example.data.local.StudyTaskEntity
 import com.example.data.local.SubjectEntity
 import com.example.data.local.UserPreferences
+import com.example.domain.AchievementCatalog
+import com.example.domain.AchievementStatsInput
 import com.example.domain.PlannerEngine
 import com.example.domain.StudyProgressCalculator
 import com.example.domain.TimeUtils
@@ -45,21 +48,29 @@ class FocentraRepository(
     val savedVideos: Flow<List<SavedStudyVideoEntity>> = db.savedStudyVideoDao().observeAll()
     val studyRooms: Flow<List<StudyRoomEntity>> = db.studyRoomDao().observeAll()
     val achievements: Flow<List<AchievementEntity>> = db.achievementDao().observeAll()
+    val achievementEvents: Flow<List<AchievementEventEntity>> = db.achievementEventDao().observeRecent()
     val userPreferences: Flow<UserPreferences> = prefs.userPreferences
     val timerState: Flow<PersistedTimerState> = prefs.persistedTimerState
 
     suspend fun seedAchievementsIfEmpty() {
-        val defs = listOf(
-            AchievementEntity("first_session", "First Focus Session", "Complete your very first focus block.", 1, iconName = "spark"),
-            AchievementEntity("ten_hours", "10-Hour Milestone", "Accumulate 10 hours of real focused study.", 600, iconName = "timer"),
-            AchievementEntity("fifty_hours", "50-Hour Milestone", "Reach 50 hours of focused study.", 3000, iconName = "trophy"),
-            AchievementEntity("seven_day", "Seven-Day Consistency", "Maintain a 7-day study streak.", 7, iconName = "flame"),
-            AchievementEntity("pomo_champ", "Pomodoro Champion", "Complete 10 Pomodoro focus cycles.", 10, iconName = "cycle"),
-            AchievementEntity("goal_achiever", "Weekly Goal Achiever", "Meet your weekly study target.", 1, iconName = "goal"),
-            AchievementEntity("task_finisher", "Task Finisher", "Complete 10 planned study tasks.", 10, iconName = "check"),
-            AchievementEntity("focus_champion", "Focus Champion", "Complete 25 verified focus sessions.", 25, iconName = "trophy")
-        )
+        val defs = AchievementCatalog.definitions()
         db.achievementDao().insertAll(defs)
+        // Ensure pre-existing v7 rows get their proper catalog metadata without touching unlock state or celebrationViewed
+        val existingByCode = db.achievementDao().getAllOnce().associateBy { it.code }
+        defs.forEach { def ->
+            val current = existingByCode[def.code]
+            if (current != null && (current.category != def.category || current.tier != def.tier || current.iconName != def.iconName)) {
+                db.achievementDao().update(
+                    current.copy(
+                        title = def.title,
+                        description = def.description,
+                        iconName = def.iconName,
+                        category = def.category,
+                        tier = def.tier
+                    )
+                )
+            }
+        }
     }
 
     suspend fun addSubject(
@@ -142,30 +153,33 @@ class FocentraRepository(
         )
     }
 
-    suspend fun updateChapter(chapter: ChapterEntity) = db.withTransaction {
-        val existing = db.chapterDao().getById(chapter.id)
-        val clampedPct = chapter.completionPercent.coerceIn(0, 100)
-        val isComplete = chapter.status == "MASTERED" || clampedPct >= 100
-        val finalPct = if (chapter.status == "MASTERED") 100 else clampedPct
-        val finalStatus = if (finalPct >= 100) "MASTERED" else chapter.status
-        // Preserve original completion timestamp so repeated edits never duplicate weekly chapter goal counts
-        val completedAt = when {
-            isComplete -> existing?.completedAtMillis ?: chapter.completedAtMillis ?: System.currentTimeMillis()
-            else -> null
-        }
-        db.chapterDao().update(
-            chapter.copy(
-                name = chapter.name.trim().ifBlank { existing?.name ?: chapter.name },
-                priority = chapter.priority.coerceIn(1, 3),
-                difficulty = chapter.difficulty.coerceIn(1, 3),
-                estimatedMinutes = chapter.estimatedMinutes.coerceAtLeast(5),
-                actualMinutes = chapter.actualMinutes.coerceAtLeast(0),
-                completionPercent = finalPct,
-                status = finalStatus,
-                notes = chapter.notes.trim(),
-                completedAtMillis = completedAt
+    suspend fun updateChapter(chapter: ChapterEntity) {
+        db.withTransaction {
+            val existing = db.chapterDao().getById(chapter.id)
+            val clampedPct = chapter.completionPercent.coerceIn(0, 100)
+            val isComplete = chapter.status == "MASTERED" || clampedPct >= 100
+            val finalPct = if (chapter.status == "MASTERED") 100 else clampedPct
+            val finalStatus = if (finalPct >= 100) "MASTERED" else chapter.status
+            // Preserve original completion timestamp so repeated edits never duplicate weekly chapter goal counts
+            val completedAt = when {
+                isComplete -> existing?.completedAtMillis ?: chapter.completedAtMillis ?: System.currentTimeMillis()
+                else -> null
+            }
+            db.chapterDao().update(
+                chapter.copy(
+                    name = chapter.name.trim().ifBlank { existing?.name ?: chapter.name },
+                    priority = chapter.priority.coerceIn(1, 3),
+                    difficulty = chapter.difficulty.coerceIn(1, 3),
+                    estimatedMinutes = chapter.estimatedMinutes.coerceAtLeast(5),
+                    actualMinutes = chapter.actualMinutes.coerceAtLeast(0),
+                    completionPercent = finalPct,
+                    status = finalStatus,
+                    notes = chapter.notes.trim(),
+                    completedAtMillis = completedAt
+                )
             )
-        )
+        }
+        recomputeAchievements(sourceRecordId = "chapter:${chapter.id}")
     }
 
     suspend fun deleteChapter(chapter: ChapterEntity) = db.withTransaction {
@@ -209,7 +223,11 @@ class FocentraRepository(
 
     suspend fun deleteTask(task: StudyTaskEntity) = db.studyTaskDao().delete(task)
 
-    suspend fun addScheduleBlock(block: ScheduleBlockEntity): Long = db.scheduleBlockDao().insert(block)
+    suspend fun addScheduleBlock(block: ScheduleBlockEntity): Long {
+        val id = db.scheduleBlockDao().insert(block)
+        recomputeAchievements(sourceRecordId = "schedule:$id")
+        return id
+    }
 
     suspend fun updateScheduleBlock(block: ScheduleBlockEntity) = db.scheduleBlockDao().update(block)
 
@@ -217,6 +235,7 @@ class FocentraRepository(
 
     suspend fun toggleScheduleBlockCompleteOnDate(block: ScheduleBlockEntity, dateKey: String) {
         db.scheduleBlockDao().update(PlannerEngine.toggleCompletedOn(block, dateKey))
+        recomputeAchievements(sourceRecordId = "schedule_done:${block.id}:$dateKey")
     }
 
     suspend fun rescheduleScheduleOccurrence(
@@ -460,35 +479,93 @@ class FocentraRepository(
 
     suspend fun deleteStudyRoom(room: StudyRoomEntity) = db.studyRoomDao().delete(room)
 
-    suspend fun recomputeAchievements() {
+    suspend fun recomputeAchievements(sourceRecordId: String = ""): List<AchievementEntity> {
         seedAchievementsIfEmpty()
         val sessions = db.focusSessionDao().getAllOnce()
-        val completedTasks = db.studyTaskDao().countCompleted()
+        val tasks = db.studyTaskDao().getAllOnce()
+        val subjects = db.subjectDao().getAllOnce()
+        val chapters = db.chapterDao().getAllOnce()
+        val scheduleBlocks = db.scheduleBlockDao().getAllOnce()
         val p = prefs.userPreferences.first()
-        val totalMinutes = db.focusSessionDao().getTotalSecondsAllTime() / 60
-        val completedSessions = db.focusSessionDao().countCompletedValid()
-        val pomoCount = db.focusSessionDao().countCompletedPomodoros()
-        val (streak, bestStreak) = TimeUtils.computeStreaks(sessions, p.restDaysMask)
-        val oldestWeekKey = TimeUtils.dayKeyForOffset(6)
-        val weekMins = db.focusSessionDao().getTotalSecondsSince(oldestWeekKey) / 60
         val now = System.currentTimeMillis()
 
-        db.achievementDao().getAllOnce().forEach { ach ->
-            val currentVal = when (ach.code) {
-                "first_session", "focus_champion" -> completedSessions
-                "ten_hours", "fifty_hours" -> totalMinutes
-                "seven_day" -> maxOf(streak, bestStreak)
-                "pomo_champ" -> pomoCount
-                "goal_achiever" -> if (weekMins >= p.weeklyGoalMinutes) 1 else 0
-                "task_finisher" -> completedTasks
-                else -> ach.currentValue
+        val progressMap = AchievementCatalog.evaluateAll(
+            AchievementStatsInput(
+                sessions = sessions,
+                tasks = tasks,
+                subjects = subjects,
+                chapters = chapters,
+                scheduleBlocks = scheduleBlocks,
+                prefs = p,
+                nowMillis = now
+            )
+        )
+
+        val newlyUnlocked = mutableListOf<AchievementEntity>()
+        db.withTransaction {
+            db.achievementDao().getAllOnce().forEach { ach ->
+                val computed = progressMap[ach.code] ?: ach.currentValue
+                val currentVal = maxOf(0, computed)
+                val wasUnlocked = ach.unlockedAtMillis != null
+                val shouldUnlock = !wasUnlocked && currentVal >= ach.targetValue
+                val updatedUnlockedAt = if (shouldUnlock) now else ach.unlockedAtMillis
+                val updatedSource = if (shouldUnlock) sourceRecordId else ach.eventSource
+                val updatedViewed = if (shouldUnlock) false else ach.celebrationViewed
+
+                if (currentVal != ach.currentValue || updatedUnlockedAt != ach.unlockedAtMillis) {
+                    val updated = ach.copy(
+                        currentValue = currentVal,
+                        unlockedAtMillis = updatedUnlockedAt,
+                        celebrationViewed = updatedViewed,
+                        eventSource = updatedSource
+                    )
+                    db.achievementDao().update(updated)
+                    if (shouldUnlock) {
+                        val existingEvent = db.achievementEventDao().findEvent(ach.code, "UNLOCKED")
+                        if (existingEvent == null) {
+                            db.achievementEventDao().insert(
+                                AchievementEventEntity(
+                                    achievementCode = ach.code,
+                                    eventType = "UNLOCKED",
+                                    sourceRecordId = sourceRecordId,
+                                    eventTimestampMillis = now
+                                )
+                            )
+                            newlyUnlocked += updated
+                        }
+                    }
+                }
             }
-            val unlocked = ach.unlockedAtMillis ?: if (currentVal >= ach.targetValue) now else null
-            if (currentVal != ach.currentValue || unlocked != ach.unlockedAtMillis) {
-                db.achievementDao().update(ach.copy(currentValue = currentVal, unlockedAtMillis = unlocked))
+        }
+        return newlyUnlocked
+    }
+
+    suspend fun getUnseenUnlockedAchievements(): List<AchievementEntity> =
+        db.achievementDao().getUnseenUnlocked()
+
+    suspend fun markAchievementCelebrationViewed(code: String) {
+        db.withTransaction {
+            db.achievementDao().markCelebrationViewed(code)
+            val existing = db.achievementEventDao().findEvent(code, "CELEBRATED")
+            if (existing == null) {
+                db.achievementEventDao().insert(
+                    AchievementEventEntity(
+                        achievementCode = code,
+                        eventType = "CELEBRATED",
+                        sourceRecordId = "overlay",
+                        eventTimestampMillis = System.currentTimeMillis()
+                    )
+                )
             }
         }
     }
+
+    suspend fun markAllAchievementCelebrationsViewed() {
+        db.achievementDao().markAllCelebrationsViewed()
+    }
+
+    fun observeAchievementEventsFor(code: String): Flow<List<AchievementEventEntity>> =
+        db.achievementEventDao().observeForAchievement(code)
 
     suspend fun exportLocalDataAsJson(): String {
         val p = prefs.userPreferences.first()
@@ -637,8 +714,16 @@ class FocentraRepository(
         db.withTransaction {
             db.focusSessionDao().clearAll()
             db.achievementDao().resetAllProgress()
+            db.achievementEventDao().clearAll()
         }
-        prefs.updatePreferences { it.copy(totalXp = 0) }
+        prefs.updatePreferences {
+            it.copy(
+                totalXp = 0,
+                lastDailyGoalCelebratedDayKey = "",
+                lastCelebratedStreakMilestone = 0,
+                lastStreakDayKeyCelebrated = ""
+            )
+        }
         recomputeAchievements()
     }
 

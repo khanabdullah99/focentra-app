@@ -96,6 +96,9 @@ enum class ArenaReportReason(val key: String, val label: String) {
     SPAM_REACTIONS("SPAM_REACTIONS", "Spamming reactions"),
     IMPERSONATION("IMPERSONATION", "Impersonation"),
     DISRUPTIVE_BEHAVIOR("DISRUPTIVE_BEHAVIOR", "Disruptive behavior"),
+    HARASSMENT("HARASSMENT", "Harassment or bullying"),
+    PRIVACY_VIOLATION("PRIVACY_VIOLATION", "Privacy violation"),
+    INAPPROPRIATE_CONTENT("INAPPROPRIATE_CONTENT", "Inappropriate content"),
     OTHER("OTHER", "Other safety concern")
 }
 

@@ -32,8 +32,13 @@ object ReminderScheduler {
     const val REQ_TIMER_COMPLETE = 5204
     const val REQ_BLOCK_SCHEDULE = 5205
     const val REQ_WEEKLY_SUMMARY = 5206
+    const val REQ_TIMER_SNOOZE = 5207
+    const val REQ_ALARM_STOP = 5208
 
     const val ACTION_TIMER_COMPLETE_ALARM = "com.example.focentra.ACTION_TIMER_COMPLETE_ALARM"
+    const val ACTION_ALARM_STOP = "com.example.focentra.ACTION_ALARM_STOP"
+    const val ACTION_ALARM_SNOOZE = "com.example.focentra.ACTION_ALARM_SNOOZE"
+    const val ACTION_TIMER_SNOOZE_FIRED = "com.example.focentra.ACTION_TIMER_SNOOZE_FIRED"
     const val EXTRA_EXPECTED_STARTED_AT = "expected_started_at"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -305,8 +310,62 @@ object ReminderScheduler {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        scheduleExactOrFallback(context, alarmManager, triggerAtMillis, pi)
+    }
+
+    fun scheduleSnoozeAlarm(
+        context: Context,
+        title: String,
+        body: String,
+        delayMinutes: Int = 5
+    ) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val triggerAt = System.currentTimeMillis() + delayMinutes.coerceIn(1, 30) * 60_000L
+        val intent = Intent(context, ReminderReceiver::class.java).apply {
+            action = ACTION_TIMER_SNOOZE_FIRED
+            putExtra("title", title)
+            putExtra("body", body)
+        }
+        val pi = PendingIntent.getBroadcast(
+            context,
+            REQ_TIMER_SNOOZE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        scheduleExactOrFallback(context, alarmManager, triggerAt, pi)
+    }
+
+    fun cancelSnoozeAlarm(context: Context) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val intent = Intent(context, ReminderReceiver::class.java).apply {
+            action = ACTION_TIMER_SNOOZE_FIRED
+        }
+        val pi = PendingIntent.getBroadcast(
+            context,
+            REQ_TIMER_SNOOZE,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        ) ?: return
+        alarmManager.cancel(pi)
+        pi.cancel()
+    }
+
+    private fun scheduleExactOrFallback(
+        context: Context,
+        alarmManager: AlarmManager,
+        triggerAtMillis: Long,
+        pi: PendingIntent
+    ) {
         runCatching {
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+            if (PermissionHelper.canScheduleExactAlarms(context)) {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+            } else {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+            }
+        }.onFailure {
+            runCatching {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+            }
         }
     }
 
@@ -333,6 +392,7 @@ object ReminderScheduler {
         cancel(context, alarmManager, REQ_WEEKLY_SUMMARY)
         cancel(context, alarmManager, REQ_BLOCK_SCHEDULE)
         cancelTimerCompleteAlarm(context)
+        cancelSnoozeAlarm(context)
     }
 
     private fun cancel(context: Context, alarmManager: AlarmManager, requestCode: Int) {

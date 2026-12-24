@@ -33,7 +33,12 @@ import com.example.domain.StudyProgressCalculator
 import com.example.domain.TimeUtils
 import com.example.domain.TimerCalculator
 import com.example.services.AmbientSoundEngine
+import com.example.services.FocentraAlarmSound
+import com.example.services.FocentraHaptic
 import com.example.services.FocentraScrollStopService
+import com.example.services.FocentraSfx
+import com.example.services.FocentraSoundManager
+import com.example.domain.StreakMilestoneUtils
 import com.example.domain.YouTubeLinkType
 import com.example.domain.YouTubeStudyEngine
 import com.example.services.FocusTimerService
@@ -97,7 +102,8 @@ class FocentraViewModel(
     application: Application,
     private val repo: FocentraRepository,
     private val sessionManager: FocusSessionManager,
-    private val soundEngine: AmbientSoundEngine
+    private val soundEngine: AmbientSoundEngine,
+    private val soundManager: FocentraSoundManager
 ) : AndroidViewModel(application) {
 
     val preferences: StateFlow<UserPreferences> = repo.userPreferences
@@ -184,11 +190,27 @@ class FocentraViewModel(
     private val _activeSound = MutableStateFlow("OFF")
     val activeSound: StateFlow<String> = _activeSound.asStateFlow()
 
+    // Celebration overlay queues (backed by persisted DB/DataStore flags to never repeat)
+    private val _pendingAchievementCelebration = MutableStateFlow<AchievementEntity?>(null)
+    val pendingAchievementCelebration: StateFlow<AchievementEntity?> = _pendingAchievementCelebration.asStateFlow()
+
+    private val _pendingStreakCelebration = MutableStateFlow<Pair<Int, Int>?>(null) // (milestoneDays, bestStreak)
+    val pendingStreakCelebration: StateFlow<Pair<Int, Int>?> = _pendingStreakCelebration.asStateFlow()
+
+    private val _pendingDailyGoalCelebration = MutableStateFlow<Triple<Int, Int, Int>?>(null) // (studiedMins, goalMins, sessions)
+    val pendingDailyGoalCelebration: StateFlow<Triple<Int, Int, Int>?> = _pendingDailyGoalCelebration.asStateFlow()
+
     private var timerLoopJob: Job? = null
     private var currentPersistedTimer = PersistedTimerState()
     private var isTimerUiVisible: Boolean = true
+    private var lastWarningSessionKey: String = ""
 
     init {
+        viewModelScope.launch {
+            repo.userPreferences.collect { p ->
+                soundManager.updatePreferences(p)
+            }
+        }
         viewModelScope.launch {
             repo.seedAchievementsIfEmpty()
             reconcileTimerState()
@@ -233,6 +255,11 @@ class FocentraViewModel(
                     xpEarned = outcome.xpEarned,
                     completedFull = outcome.completedFull
                 )
+                if (outcome.completedFull) {
+                    val prefs = repo.userPreferences.first()
+                    soundManager.playFocusCompleteAlarm(prefs, sessionKey = "session_${outcome.sessionId}_${outcome.durationSeconds}")
+                    checkAndQueueCelebrations()
+                }
             }
             if (result.advancedPomodoroState != null) {
                 FocentraWidgetProvider.refreshWidgets(getApplication())
@@ -390,10 +417,15 @@ class FocentraViewModel(
                 )
             }
             FocusTimerService.start(getApplication())
-            val soundPref = preferences.value.ambientSoundType
+            soundManager.resetAlarmSessionGuard()
+            lastWarningSessionKey = ""
+            val currentPrefs = preferences.value
+            soundManager.playSfx(FocentraSfx.FOCUS_START, currentPrefs)
+            soundManager.performHaptic(FocentraHaptic.START, currentPrefs)
+            val soundPref = currentPrefs.ambientSoundType
             if (soundPref != "OFF") {
                 _activeSound.value = soundPref
-                soundEngine.play(soundPref, preferences.value.soundVolume)
+                soundEngine.play(soundPref, currentPrefs.soundVolume)
             }
         }
     }
@@ -443,6 +475,11 @@ class FocentraViewModel(
                     xpEarned = outcome.xpEarned,
                     completedFull = outcome.completedFull
                 )
+                val p = repo.userPreferences.first()
+                if (outcome.completedFull) {
+                    soundManager.playFocusCompleteAlarm(p, sessionKey = "session_${outcome.sessionId}_${outcome.durationSeconds}")
+                }
+                checkAndQueueCelebrations()
             }
         }
     }
@@ -478,6 +515,12 @@ class FocentraViewModel(
                 }
                 FocentraWidgetProvider.refreshWidgets(getApplication())
                 ReminderScheduler.syncAllAsync(getApplication())
+                val isBreak = next.pomodoroPhase != "FOCUS"
+                soundManager.playSfx(
+                    if (isBreak) FocentraSfx.BREAK_START else FocentraSfx.BREAK_COMPLETE,
+                    preferences.value
+                )
+                checkAndQueueCelebrations()
             }
         }
     }
@@ -510,6 +553,118 @@ class FocentraViewModel(
         viewModelScope.launch {
             repo.prefs.updatePreferences { it.copy(soundVolume = vol) }
         }
+    }
+
+    // --- Sound Effects, Alarm Previews, Haptics & Celebration Queue ---
+    fun playUiTap() {
+        soundManager.playSfx(FocentraSfx.BUTTON_TAP, preferences.value)
+        soundManager.performHaptic(FocentraHaptic.TAP, preferences.value)
+    }
+
+    fun previewSfx(sfx: FocentraSfx) {
+        soundManager.previewSfx(sfx)
+    }
+
+    fun previewAlarm(sound: FocentraAlarmSound) {
+        soundManager.previewAlarm(sound)
+    }
+
+    fun stopAlarm() {
+        soundManager.stopAlarm()
+        com.example.services.NotificationHelper.cancelFocusAlarmNotification(getApplication())
+    }
+
+    fun checkAndQueueCelebrations() {
+        viewModelScope.launch {
+            val prefs = repo.userPreferences.first()
+            if (!prefs.celebrationEffectsEnabled || !prefs.animationsEnabled) return@launch
+
+            val allSessions = repo.focusSessions.first()
+            val todayKey = TimeUtils.todayKey()
+            val todaySessions = allSessions.filter {
+                (it.dayKey.ifBlank { TimeUtils.dayKeyForMillis(it.startedAtMillis) }) == todayKey
+            }
+            val todayMinutes = todaySessions.sumOf { it.actualDurationSeconds } / 60
+            val goalMinutes = prefs.dailyGoalMinutes.coerceAtLeast(15)
+
+            // 1. Daily Goal celebration (once per day when genuinely met)
+            if (todayMinutes >= goalMinutes && prefs.lastDailyGoalCelebratedDayKey != todayKey) {
+                repo.prefs.updatePreferences { it.copy(lastDailyGoalCelebratedDayKey = todayKey) }
+                if (_pendingDailyGoalCelebration.value == null) {
+                    _pendingDailyGoalCelebration.value = Triple(todayMinutes, goalMinutes, todaySessions.size)
+                    soundManager.playSfx(FocentraSfx.DAILY_GOAL, prefs)
+                    soundManager.performHaptic(FocentraHaptic.MILESTONE, prefs)
+                }
+                return@launch
+            }
+
+            // 2. Streak milestone celebration (3, 7, 14, 30, 50, 100 days — once per milestone)
+            val (currentStreak, bestStreak) = TimeUtils.computeStreaks(allSessions, prefs.restDaysMask)
+            val reachedMilestone = StreakMilestoneUtils.milestoneReached(currentStreak)
+            if (reachedMilestone != null && reachedMilestone > prefs.lastCelebratedStreakMilestone) {
+                repo.prefs.updatePreferences {
+                    it.copy(
+                        lastCelebratedStreakMilestone = reachedMilestone,
+                        lastStreakDayKeyCelebrated = todayKey
+                    )
+                }
+                if (_pendingStreakCelebration.value == null) {
+                    _pendingStreakCelebration.value = reachedMilestone to bestStreak
+                    soundManager.playSfx(FocentraSfx.STREAK_MILESTONE, prefs)
+                    soundManager.performHaptic(FocentraHaptic.MILESTONE, prefs)
+                }
+                return@launch
+            }
+
+            // 3. Unseen newly unlocked achievement celebration
+            if (_pendingAchievementCelebration.value == null) {
+                val unseen = repo.getUnseenUnlockedAchievements()
+                val next = unseen.firstOrNull()
+                if (next != null) {
+                    _pendingAchievementCelebration.value = next
+                    soundManager.playSfx(FocentraSfx.ACHIEVEMENT_UNLOCK, prefs)
+                    soundManager.performHaptic(FocentraHaptic.MILESTONE, prefs)
+                }
+            }
+        }
+    }
+
+    fun dismissDailyGoalCelebration() {
+        _pendingDailyGoalCelebration.value = null
+        checkAndQueueCelebrations()
+    }
+
+    fun dismissStreakCelebration() {
+        _pendingStreakCelebration.value = null
+        checkAndQueueCelebrations()
+    }
+
+    fun dismissAchievementCelebration() {
+        val current = _pendingAchievementCelebration.value
+        _pendingAchievementCelebration.value = null
+        if (current != null) {
+            soundManager.playSfx(FocentraSfx.BADGE_COLLECT, preferences.value)
+            viewModelScope.launch {
+                repo.markAchievementCelebrationViewed(current.code)
+                checkAndQueueCelebrations()
+            }
+        }
+    }
+
+    fun startBreakFromSummary(breakMinutes: Int) {
+        val subjectName = _completedSummary.value?.subjectName ?: "Break"
+        _completedSummary.value = null
+        stopAlarm()
+        startFocusSession(
+            mode = "COUNTDOWN",
+            blockingMode = "FLEXIBLE",
+            subjectId = null,
+            subjectName = if (subjectName.isBlank()) "Rest Break" else "Break • $subjectName",
+            taskId = null,
+            taskTitle = "Short Break",
+            durationMinutes = breakMinutes.coerceIn(5, 30),
+            focusShieldEnabled = false
+        )
     }
 
     private fun updateTickerLoopState(st: PersistedTimerState) {
@@ -568,6 +723,18 @@ class FocentraViewModel(
             focusShieldEnabled = st.focusShieldEnabled,
             breakPauseRemainingSec = snap.breakPauseRemainingSec
         )
+
+        // Single-shot pre-finish warning chime
+        val p = preferences.value
+        if (p.timerWarningEnabled && !st.isPaused && st.mode != "STOPWATCH" && st.pomodoroPhase == "FOCUS") {
+            val warnSec = p.timerWarningMinutes.coerceIn(1, 30) * 60
+            val sessionKey = "${st.startedAtMillis}_${warnSec}"
+            if (st.targetDurationSeconds > warnSec + 30 && snap.remainingSeconds in 1..warnSec && lastWarningSessionKey != sessionKey) {
+                lastWarningSessionKey = sessionKey
+                soundManager.playSfx(FocentraSfx.TIMER_WARNING, p)
+                soundManager.performHaptic(FocentraHaptic.TAP, p)
+            }
+        }
 
         if (snap.isExpired) {
             if (st.mode == "POMODORO") {
@@ -1309,6 +1476,7 @@ class FocentraViewModel(
 
     override fun onCleared() {
         soundEngine.stop()
+        soundManager.stopAlarm()
         super.onCleared()
     }
 }
@@ -1317,10 +1485,11 @@ class FocentraViewModelFactory(
     private val application: Application,
     private val repo: FocentraRepository,
     private val sessionManager: FocusSessionManager,
-    private val soundEngine: AmbientSoundEngine
+    private val soundEngine: AmbientSoundEngine,
+    private val soundManager: FocentraSoundManager
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
-        return FocentraViewModel(application, repo, sessionManager, soundEngine) as T
+        return FocentraViewModel(application, repo, sessionManager, soundEngine, soundManager) as T
     }
 }

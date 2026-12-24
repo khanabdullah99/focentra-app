@@ -9,4 +9,8 @@
     <string name="notif_channel_focus_desc">Shows your live focus timer countdown and quick controls.</string>
     <string name="notif_channel_reminders_name">Study Reminders</string>
     <string name="notif_channel_reminders_desc">Schedule reminders, daily goal encouragement, and exam countdown alerts.</string>
+    <string name="notif_channel_alarm_name">Focus Completion Alarm</string>
+    <string name="notif_channel_alarm_desc">Alerts you with sound and quick stop or snooze controls when a focus session finishes.</string>
+    <string name="notif_channel_achievements_name">Achievements &amp; Milestones</string>
+    <string name="notif_channel_achievements_desc">Celebrations when you unlock badges or reach streak milestones.</string>
 </resources>

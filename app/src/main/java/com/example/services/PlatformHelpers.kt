@@ -147,6 +147,27 @@ object PermissionHelper {
         }
         runCatching { context.startActivity(intent) }
     }
+
+    fun canScheduleExactAlarms(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val am = context.getSystemService(Context.ALARM_SERVICE) as? android.app.AlarmManager
+            am?.canScheduleExactAlarms() ?: false
+        } else {
+            true
+        }
+    }
+
+    fun openExactAlarmSettings(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                data = android.net.Uri.parse("package:${context.packageName}")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { context.startActivity(intent) }
+        } else {
+            openAppSettings(context)
+        }
+    }
 }
 
 object InstalledAppsHelper {
@@ -542,6 +563,10 @@ object UsageStatsHelper {
 object NotificationHelper {
     const val CHANNEL_FOCUS = "focentra_focus_channel"
     const val CHANNEL_REMINDERS = "focentra_reminders_channel"
+    const val CHANNEL_FOCUS_ALARM = "focentra_focus_alarm_channel"
+    const val CHANNEL_ACHIEVEMENTS = "focentra_achievements_channel"
+
+    const val NOTIF_FOCUS_ALARM_ID = 4102
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -561,9 +586,137 @@ object NotificationHelper {
             ).apply {
                 description = context.getString(com.example.R.string.notif_channel_reminders_desc)
             }
+            val alarmChannel = NotificationChannel(
+                CHANNEL_FOCUS_ALARM,
+                context.getString(com.example.R.string.notif_channel_alarm_name),
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = context.getString(com.example.R.string.notif_channel_alarm_desc)
+                enableVibration(true)
+                setShowBadge(true)
+                // We play the selected original Focentra alarm tone via FocentraSoundManager
+                // so users can customize & preview tones without channel immutability limits.
+                setSound(null, null)
+            }
+            val achievementChannel = NotificationChannel(
+                CHANNEL_ACHIEVEMENTS,
+                context.getString(com.example.R.string.notif_channel_achievements_name),
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = context.getString(com.example.R.string.notif_channel_achievements_desc)
+                setShowBadge(true)
+            }
             nm.createNotificationChannel(focusChannel)
             nm.createNotificationChannel(reminderChannel)
+            nm.createNotificationChannel(alarmChannel)
+            nm.createNotificationChannel(achievementChannel)
         }
+    }
+
+    fun showFocusCompleteAlarmNotification(
+        context: Context,
+        title: String = "Focus session complete",
+        body: String = "Your study session is finished.",
+        enableVibration: Boolean = true,
+        openTab: String = "focus"
+    ) {
+        if (!PermissionHelper.hasNotificationPermission(context)) return
+        ensureChannels(context)
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("open_tab", openTab)
+        }
+        val openPi = PendingIntent.getActivity(
+            context,
+            NOTIF_FOCUS_ALARM_ID,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val stopIntent = Intent(context, ReminderReceiver::class.java).apply {
+            action = ReminderScheduler.ACTION_ALARM_STOP
+        }
+        val stopPi = PendingIntent.getBroadcast(
+            context,
+            ReminderScheduler.REQ_ALARM_STOP,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val snoozeIntent = Intent(context, ReminderReceiver::class.java).apply {
+            action = ReminderScheduler.ACTION_ALARM_SNOOZE
+            putExtra("title", title)
+            putExtra("body", body)
+        }
+        val snoozePi = PendingIntent.getBroadcast(
+            context,
+            ReminderScheduler.REQ_TIMER_SNOOZE,
+            snoozeIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_FOCUS_ALARM)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(false)
+            .setContentIntent(openPi)
+            .setDeleteIntent(stopPi)
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "Stop Alert",
+                stopPi
+            )
+            .addAction(
+                android.R.drawable.ic_popup_reminder,
+                "Remind Me in 5 Minutes",
+                snoozePi
+            )
+        if (enableVibration) {
+            builder.setVibrate(longArrayOf(0, 180, 120, 220))
+        }
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(NOTIF_FOCUS_ALARM_ID, builder.build())
+    }
+
+    fun cancelFocusAlarmNotification(context: Context) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.cancel(NOTIF_FOCUS_ALARM_ID)
+    }
+
+    fun showAchievementUnlockedNotification(
+        context: Context,
+        achievementCode: String,
+        title: String,
+        description: String
+    ) {
+        if (!PermissionHelper.hasNotificationPermission(context)) return
+        ensureChannels(context)
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("open_tab", "achievements")
+        }
+        val notifId = ("ach_$achievementCode").hashCode()
+        val pi = PendingIntent.getActivity(
+            context,
+            notifId,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notif = NotificationCompat.Builder(context, CHANNEL_ACHIEVEMENTS)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Achievement Unlocked: $title")
+            .setContentText(description)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(pi)
+            .build()
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(notifId, notif)
     }
 
     fun showUsageLimitNotification(context: Context, appLabel: String, limitMinutes: Int, usedMinutes: Int) {

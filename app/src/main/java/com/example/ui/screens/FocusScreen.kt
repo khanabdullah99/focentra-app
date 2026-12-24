@@ -169,10 +169,20 @@ fun FocusScreen(
         if (!timer.isActive) {
             FocusCompletionScreen(
                 summary = summary,
+                shortBreakMinutes = prefs.shortBreakMinutes,
                 onSaveReflection = { hitTarget, rating, note ->
+                    vm.stopAlarm()
                     vm.submitReflection(summary.sessionId, hitTarget, rating, note)
                 },
-                onDone = { vm.dismissCompletedSummary() }
+                onDone = {
+                    vm.stopAlarm()
+                    vm.dismissCompletedSummary()
+                },
+                onTakeBreak = { mins -> vm.startBreakFromSummary(mins) },
+                onStartAnother = {
+                    vm.stopAlarm()
+                    vm.dismissCompletedSummary()
+                }
             )
             return
         }

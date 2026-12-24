@@ -277,3 +277,194 @@ test("Safety reports stay private to reporter and prevent self-reporting", async
   await assertFails(bobDb.collection("arena_reports").doc("rep_1").get());
   await assertSucceeds(aliceDb.collection("arena_reports").where("reporterUid", "==", ALICE_UID).get());
 });
+
+test("Arena profiles enforce visibility, zero-PII schema, and read-only moderators", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ts = nowPast(5000);
+
+  const profilePayload = {
+    userId: ALICE_UID,
+    username: "aarav_01",
+    displayName: "Aarav",
+    avatarId: "leaf_emerald",
+    bio: "Studying physics.",
+    friendCode: "ABC123",
+    interests: ["Physics"],
+    subjects: ["Physics"],
+    pinnedBadges: [],
+    visibility: "PRIVATE",
+    shareStreak: true,
+    shareActivity: true,
+    shareInRankings: true,
+    currentStreak: 3,
+    highestStreak: 5,
+    totalFocusMinutes: 180,
+    completedSessions: 4,
+    weeklyFocusMinutes: 120,
+    goalsCompleted: 2,
+    unlockedAchievementCount: 3,
+    activeDaysCsv: "",
+    friendCount: 0,
+    accountStatus: "ACTIVE",
+    joinedAtMillis: Date.now() - 10000,
+    usernameChangedAtMillis: 0,
+    rulesAcceptedAtMillis: Date.now() - 9000,
+    createdAt: ts,
+    updatedAt: ts,
+  };
+
+  await assertSucceeds(aliceDb.collection("arena_profiles").doc(ALICE_UID).set(profilePayload));
+  // Reject PII extra field
+  await assertFails(aliceDb.collection("arena_profiles").doc(BOB_UID).set({ ...profilePayload, userId: BOB_UID, email: "a@b.com" }));
+  // Private profile cannot be read by Bob
+  await assertFails(bobDb.collection("arena_profiles").doc(ALICE_UID).get());
+  // Clients cannot self-assign moderator role
+  await assertFails(aliceDb.collection("arena_moderators").doc(ALICE_UID).set({ active: true }));
+  // Usernames cannot be listed broadly
+  await assertFails(bobDb.collection("arena_usernames").get());
+});
+
+test("Friend-only messaging requires accepted friendship and member-scoped queries", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+  const ts = nowPast(3000);
+  const pairId = [ALICE_UID, BOB_UID].sort().join("_");
+
+  // Bob cannot open a conversation before friendship exists
+  await assertFails(
+    bobDb.collection("arena_conversations").doc(pairId).set({
+      participantIds: [ALICE_UID, BOB_UID].sort(),
+      participantNames: { [ALICE_UID]: "Aarav", [BOB_UID]: "Diya" },
+      participantAvatars: { [ALICE_UID]: "leaf_emerald", [BOB_UID]: "owl_forest" },
+      lastMessage: "",
+      lastSenderUid: "",
+      lastMessageAtMillis: 0,
+      readByMillis: {},
+      blockedBy: [],
+      status: "ACTIVE",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Alice sends request
+  await assertSucceeds(
+    aliceDb.collection("arena_friend_requests").doc(pairId).set({
+      senderUid: ALICE_UID,
+      senderName: "Aarav",
+      senderUsername: "aarav_01",
+      senderAvatarId: "leaf_emerald",
+      senderCode: "ABC123",
+      receiverUid: BOB_UID,
+      receiverName: "Diya",
+      receiverUsername: "diya_02",
+      receiverAvatarId: "owl_forest",
+      receiverCode: "DEF456",
+      participantUids: [ALICE_UID, BOB_UID].sort(),
+      status: "PENDING",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Bob accepts request + creates friendship atomically
+  const batch = bobDb.batch();
+  batch.update(bobDb.collection("arena_friend_requests").doc(pairId), {
+    status: "ACCEPTED",
+    updatedAt: nowPast(500),
+  });
+  batch.set(bobDb.collection("arena_friendships").doc(pairId), {
+    userIds: [ALICE_UID, BOB_UID].sort(),
+    names: { [ALICE_UID]: "Aarav", [BOB_UID]: "Diya" },
+    usernames: { [ALICE_UID]: "aarav_01", [BOB_UID]: "diya_02" },
+    avatars: { [ALICE_UID]: "leaf_emerald", [BOB_UID]: "owl_forest" },
+    codes: { [ALICE_UID]: "ABC123", [BOB_UID]: "DEF456" },
+    status: "ACTIVE",
+    createdAt: nowPast(500),
+  });
+  await assertSucceeds(batch.commit());
+
+  // Now conversation creation & messaging succeed, while Carol is blocked
+  await assertSucceeds(
+    bobDb.collection("arena_conversations").doc(pairId).set({
+      participantIds: [ALICE_UID, BOB_UID].sort(),
+      participantNames: { [ALICE_UID]: "Aarav", [BOB_UID]: "Diya" },
+      participantAvatars: { [ALICE_UID]: "leaf_emerald", [BOB_UID]: "owl_forest" },
+      lastMessage: "",
+      lastSenderUid: "",
+      lastMessageAtMillis: 0,
+      readByMillis: {},
+      blockedBy: [],
+      status: "ACTIVE",
+      createdAt: nowPast(400),
+      updatedAt: nowPast(400),
+    })
+  );
+  await assertFails(carolDb.collection("arena_conversations").doc(pairId).get());
+  await assertSucceeds(
+    aliceDb.collection("arena_conversations").doc(pairId).collection("messages").doc("msg_1").set({
+      conversationId: pairId,
+      senderUid: ALICE_UID,
+      senderName: "Aarav",
+      text: "Ready to study?",
+      messageType: "STARTER",
+      memberUids: [ALICE_UID, BOB_UID].sort(),
+      reactions: {},
+      moderationStatus: "CLEAN",
+      createdAt: nowPast(300),
+    })
+  );
+  await assertFails(carolDb.collection("arena_conversations").doc(pairId).collection("messages").where("memberUids", "array-contains", CAROL_UID).get());
+});
+
+test("Notifications remain recipient-scoped and activity feed allows positive reactions only", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+  const ts = nowPast(1000);
+
+  await assertSucceeds(
+    aliceDb.collection("arena_notifications").doc("n_1").set({
+      recipientUid: BOB_UID,
+      senderUid: ALICE_UID,
+      senderName: "Aarav",
+      eventType: "FRIEND_REQUEST",
+      title: "New friend request",
+      body: "Aarav wants to connect.",
+      relatedEntityId: "pair_1",
+      read: false,
+      createdAt: ts,
+    })
+  );
+  await assertFails(carolDb.collection("arena_notifications").doc("n_1").get());
+  await assertSucceeds(bobDb.collection("arena_notifications").doc("n_1").update({ read: true }));
+
+  await assertSucceeds(
+    aliceDb.collection("arena_activity").doc("act_1").set({
+      actorUid: ALICE_UID,
+      actorName: "Aarav",
+      actorAvatarId: "leaf_emerald",
+      activityType: "STREAK",
+      summary: "Reached a 7-day streak!",
+      visibility: "PUBLIC",
+      audienceUids: [ALICE_UID],
+      reactionCounts: {},
+      reactedBy: {},
+      createdAt: ts,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("arena_activity").doc("act_1").update({
+      reactionCounts: { FIRE: 1 },
+      reactedBy: { [BOB_UID]: "FIRE" },
+    })
+  );
+  await assertFails(
+    bobDb.collection("arena_activity").doc("act_1").update({
+      summary: "Hijacked summary",
+    })
+  );
+});
+

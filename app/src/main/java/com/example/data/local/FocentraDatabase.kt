@@ -21,9 +21,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ExamProfileEntity::class,
         SavedStudyVideoEntity::class,
         StudyRoomEntity::class,
-        AchievementEntity::class
+        AchievementEntity::class,
+        AchievementEventEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class FocentraDatabase : RoomDatabase() {
@@ -40,6 +41,7 @@ abstract class FocentraDatabase : RoomDatabase() {
     abstract fun savedStudyVideoDao(): SavedStudyVideoDao
     abstract fun studyRoomDao(): StudyRoomDao
     abstract fun achievementDao(): AchievementDao
+    abstract fun achievementEventDao(): AchievementEventDao
 
     companion object {
         @Volatile
@@ -203,6 +205,33 @@ abstract class FocentraDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Preserves all existing v7 user data while expanding achievements with categories,
+         * rarity tiers, celebration tracking, and an achievement_events history table.
+         * Pre-existing unlocked achievements are marked as viewed so upgrades never replay celebrations.
+         */
+        val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE achievements ADD COLUMN category TEXT NOT NULL DEFAULT 'FOCUS'")
+                db.execSQL("ALTER TABLE achievements ADD COLUMN tier TEXT NOT NULL DEFAULT 'BRONZE'")
+                db.execSQL("ALTER TABLE achievements ADD COLUMN celebrationViewed INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE achievements ADD COLUMN eventSource TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE achievements SET celebrationViewed = 1 WHERE unlockedAtMillis IS NOT NULL")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `achievement_events` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `achievementCode` TEXT NOT NULL,
+                        `eventType` TEXT NOT NULL,
+                        `sourceRecordId` TEXT NOT NULL,
+                        `eventTimestampMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_achievement_events_achievementCode ON achievement_events (achievementCode)")
+            }
+        }
+
         fun getInstance(context: Context): FocentraDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -216,7 +245,8 @@ abstract class FocentraDatabase : RoomDatabase() {
                         MIGRATION_3_4,
                         MIGRATION_4_5,
                         MIGRATION_5_6,
-                        MIGRATION_6_7
+                        MIGRATION_6_7,
+                        MIGRATION_7_8
                     )
                     .build()
                     .also { INSTANCE = it }

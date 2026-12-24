@@ -109,7 +109,9 @@ fun ArenaLiveRoomScreen(
     onDeleteRoom: (ArenaCloudRoom) -> Unit,
     onBlockUser: (String) -> Unit,
     onReportUser: (String, String, ArenaReportReason, String) -> Unit,
-    onOpenFocusTimer: () -> Unit
+    onOpenFocusTimer: () -> Unit,
+    friends: List<com.example.data.cloud.ArenaFriendshipDoc> = emptyList(),
+    onInviteFriend: ((targetUid: String, room: ArenaCloudRoom, inviteCode: String?) -> Unit)? = null
 ) {
     BackHandler(onBack = onBack)
 
@@ -118,6 +120,7 @@ fun ArenaLiveRoomScreen(
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var reportTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var inviteCopied by remember { mutableStateOf(false) }
+    var showInviteFriends by remember { mutableStateOf(false) }
 
     // Accurate wall-clock ticking for live room countdown synchronization
     LaunchedEffect(Unit) {
@@ -145,6 +148,36 @@ fun ArenaLiveRoomScreen(
                 reportTarget = null
             }
         )
+    }
+
+    if (showInviteFriends && activeRoom != null && onInviteFriend != null) {
+        com.example.ui.components.FocentraDialog(
+            title = "Invite Study Friends",
+            onDismiss = { showInviteFriends = false },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { showInviteFriends = false }) { Text("Done") }
+            }
+        ) {
+            if (friends.isEmpty()) {
+                Text("Add study friends in Arena first to invite them directly.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                friends.forEach { f ->
+                    val otherUid = f.otherUid(currentUserId)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(f.otherName(currentUserId), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
+                        androidx.compose.material3.TextButton(onClick = {
+                            onInviteFriend(otherUid, activeRoom, knownInviteCode)
+                        }) {
+                            Text("Invite")
+                        }
+                    }
+                }
+            }
+        }
     }
 
     Scaffold(containerColor = Color.Transparent) { pad ->
@@ -274,6 +307,13 @@ fun ArenaLiveRoomScreen(
                                             StatusPill(text = room.examTag)
                                             if (room.privateRoom) {
                                                 StatusPill(text = "Private", icon = Icons.Default.Lock, color = ext.warning)
+                                            }
+                                            if (onInviteFriend != null && friends.isNotEmpty()) {
+                                                FocentraChip(
+                                                    label = "Invite Friend",
+                                                    selected = false,
+                                                    onClick = { showInviteFriends = true }
+                                                )
                                             }
                                         }
                                     }

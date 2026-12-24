@@ -186,6 +186,10 @@ class FocusTimerService : Service() {
                                 val isBreakTransition = next.pomodoroPhase != "FOCUS"
                                 val allowed = prefs.notificationsEnabled &&
                                     if (isBreakTransition) prefs.breakRemindersEnabled else prefs.completionRemindersEnabled
+                                container.soundManager.playSfx(
+                                    if (isBreakTransition) FocentraSfx.BREAK_START else FocentraSfx.BREAK_COMPLETE,
+                                    prefs
+                                )
                                 if (allowed) {
                                     val msg = when {
                                         next.pomodoroPhase == "FOCUS" && next.isPaused ->
@@ -197,7 +201,12 @@ class FocusTimerService : Service() {
                                         else ->
                                             "Focus cycle complete! Enjoy a ${next.targetDurationSeconds / 60}-minute break."
                                     }
-                                    postCompletionNotification("Pomodoro Phase Complete", msg)
+                                    NotificationHelper.showFocusCompleteAlarmNotification(
+                                        context = applicationContext,
+                                        title = "Pomodoro Phase Complete",
+                                        body = msg,
+                                        enableVibration = prefs.alarmVibrationEnabled
+                                    )
                                 }
                             }
                         } else {
@@ -205,11 +214,28 @@ class FocusTimerService : Service() {
                             container.ambientSoundEngine.stop()
                             FocentraWidgetProvider.refreshWidgets(applicationContext)
                             val prefs = container.repository.userPreferences.first()
-                            if (outcome != null && prefs.notificationsEnabled && prefs.completionRemindersEnabled) {
-                                postCompletionNotification(
-                                    "Focus Session Complete!",
-                                    "${outcome.subjectName} • ${TimeUtils.formatDurationSecondsClock(outcome.durationSeconds)} (+${outcome.xpEarned} XP)"
-                                )
+                            if (outcome != null) {
+                                val alarmKey = "session_${outcome.sessionId}_${outcome.durationSeconds}"
+                                container.soundManager.playFocusCompleteAlarm(prefs, sessionKey = alarmKey)
+                                if (prefs.notificationsEnabled && prefs.completionRemindersEnabled) {
+                                    NotificationHelper.showFocusCompleteAlarmNotification(
+                                        context = applicationContext,
+                                        title = "Focus session complete",
+                                        body = "${outcome.subjectName} • ${TimeUtils.formatDurationSecondsClock(outcome.durationSeconds)} finished.",
+                                        enableVibration = prefs.alarmVibrationEnabled
+                                    )
+                                }
+                                if (prefs.notificationsEnabled && prefs.achievementNotificationsEnabled) {
+                                    val unseen = container.repository.getUnseenUnlockedAchievements()
+                                    unseen.take(2).forEach { ach ->
+                                        NotificationHelper.showAchievementUnlockedNotification(
+                                            applicationContext,
+                                            ach.code,
+                                            ach.title,
+                                            ach.description
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

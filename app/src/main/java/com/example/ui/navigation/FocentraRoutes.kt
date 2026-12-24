@@ -24,4 +24,5 @@ object FocentraRoutes {
     const val PROFILE_SETTINGS = "profile_settings"
     const val PRIVACY_PERMISSIONS = "privacy_permissions"
     const val NOTIFICATIONS = "notifications"
+    const val SOUND_ANIMATIONS = "sound_animations"
 }

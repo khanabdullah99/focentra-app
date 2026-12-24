@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.QueryStats
@@ -453,6 +454,13 @@ fun ProfileSettingsScreen(
                                 text = "Reminders & Alerts",
                                 icon = Icons.Default.Notifications,
                                 onClick = { onNavigate(FocentraRoutes.NOTIFICATIONS) }
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            FocentraSecondaryButton(
+                                text = "Sound & Animations",
+                                icon = Icons.Default.GraphicEq,
+                                onClick = { onNavigate(FocentraRoutes.SOUND_ANIMATIONS) },
+                                testTag = "settings_sound_animations_btn"
                             )
                         }
                     }

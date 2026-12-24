@@ -23,69 +23,127 @@ class ReminderReceiver : BroadcastReceiver() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == ReminderScheduler.ACTION_TIMER_COMPLETE_ALARM) {
-            val expectedStartedAt = intent.getLongExtra(ReminderScheduler.EXTRA_EXPECTED_STARTED_AT, 0L)
-            val pendingResult = goAsync()
-            val appCtx = context.applicationContext
-            receiverScope.launch {
-                try {
-                    val container = (appCtx as FocentraApp).container
-                    val result = container.sessionManager.reconcileExpired(expectedStartedAt)
-                    val outcome = result.completedOutcome
-                    val advanced = result.advancedPomodoroState
-                    val prefs = container.repository.userPreferences.first()
-                    when {
-                        outcome != null -> {
-                            container.ambientSoundEngine.stop()
-                            FocentraWidgetProvider.refreshWidgets(appCtx)
-                            if (prefs.notificationsEnabled && prefs.completionRemindersEnabled) {
-                                postNotification(
-                                    context = appCtx,
-                                    notifId = 4102,
-                                    title = "Focus Session Complete!",
-                                    body = "${outcome.subjectName} • ${TimeUtils.formatDurationSecondsClock(outcome.durationSeconds)} (+${outcome.xpEarned} XP)",
-                                    openTab = "focus"
-                                )
-                            }
-                        }
-                        advanced != null -> {
-                            FocentraWidgetProvider.refreshWidgets(appCtx)
-                            val isBreakTransition = advanced.pomodoroPhase != "FOCUS"
-                            val allowed = prefs.notificationsEnabled &&
-                                if (isBreakTransition) prefs.breakRemindersEnabled else prefs.completionRemindersEnabled
-                            if (allowed) {
-                                val msg = when {
-                                    advanced.pomodoroPhase == "FOCUS" && advanced.isPaused ->
-                                        "Break finished — tap to start your next focus cycle on ${advanced.subjectName}."
-                                    advanced.pomodoroPhase == "FOCUS" ->
-                                        "Break complete — time for the next focus cycle on ${advanced.subjectName}."
-                                    advanced.isPaused ->
-                                        "Focus cycle complete! Tap when ready for your ${advanced.targetDurationSeconds / 60}-minute break."
-                                    else ->
-                                        "Focus cycle complete! Enjoy a ${advanced.targetDurationSeconds / 60}-minute break."
-                                }
-                                postNotification(
-                                    context = appCtx,
-                                    notifId = 4102,
-                                    title = "Pomodoro Phase Complete",
-                                    body = msg,
-                                    openTab = "focus"
-                                )
-                            }
-                            if (!advanced.isPaused) {
-                                ReminderScheduler.scheduleTimerCompleteAlarm(
-                                    appCtx,
-                                    advanced.targetEndAtMillis,
-                                    advanced.startedAtMillis
-                                )
-                            }
-                        }
-                    }
-                } finally {
-                    pendingResult.finish()
-                }
+        val appCtx = context.applicationContext
+        val container = (appCtx as? FocentraApp)?.container
+
+        when (intent.action) {
+            ReminderScheduler.ACTION_ALARM_STOP -> {
+                container?.soundManager?.stopAlarm()
+                ReminderScheduler.cancelSnoozeAlarm(appCtx)
+                NotificationHelper.cancelFocusAlarmNotification(appCtx)
+                return
             }
-            return
+            ReminderScheduler.ACTION_ALARM_SNOOZE -> {
+                container?.soundManager?.stopAlarm()
+                NotificationHelper.cancelFocusAlarmNotification(appCtx)
+                val title = intent.getStringExtra("title") ?: "Focus session complete"
+                val body = intent.getStringExtra("body") ?: "Your study session is finished."
+                ReminderScheduler.scheduleSnoozeAlarm(appCtx, title, body, delayMinutes = 5)
+                return
+            }
+            ReminderScheduler.ACTION_TIMER_SNOOZE_FIRED -> {
+                val pendingResult = goAsync()
+                receiverScope.launch {
+                    try {
+                        val prefs = container?.repository?.userPreferences?.first()
+                        val title = intent.getStringExtra("title") ?: "Focus session reminder"
+                        val body = intent.getStringExtra("body") ?: "Your study session finished 5 minutes ago."
+                        if (prefs != null) {
+                            container.soundManager.playFocusCompleteAlarm(
+                                prefs = prefs,
+                                sessionKey = "snooze_${System.currentTimeMillis() / 60_000L}"
+                            )
+                        }
+                        NotificationHelper.showFocusCompleteAlarmNotification(
+                            context = appCtx,
+                            title = title,
+                            body = body,
+                            enableVibration = prefs?.alarmVibrationEnabled ?: true
+                        )
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+                return
+            }
+            ReminderScheduler.ACTION_TIMER_COMPLETE_ALARM -> {
+                val expectedStartedAt = intent.getLongExtra(ReminderScheduler.EXTRA_EXPECTED_STARTED_AT, 0L)
+                val pendingResult = goAsync()
+                receiverScope.launch {
+                    try {
+                        val appContainer = (appCtx as FocentraApp).container
+                        val result = appContainer.sessionManager.reconcileExpired(expectedStartedAt)
+                        val outcome = result.completedOutcome
+                        val advanced = result.advancedPomodoroState
+                        val prefs = appContainer.repository.userPreferences.first()
+                        when {
+                            outcome != null -> {
+                                appContainer.ambientSoundEngine.stop()
+                                FocentraWidgetProvider.refreshWidgets(appCtx)
+                                val alarmKey = "session_${outcome.sessionId}_${outcome.durationSeconds}"
+                                appContainer.soundManager.playFocusCompleteAlarm(prefs, sessionKey = alarmKey)
+                                if (prefs.notificationsEnabled && prefs.completionRemindersEnabled) {
+                                    NotificationHelper.showFocusCompleteAlarmNotification(
+                                        context = appCtx,
+                                        title = "Focus session complete",
+                                        body = "${outcome.subjectName} • ${TimeUtils.formatDurationSecondsClock(outcome.durationSeconds)} finished.",
+                                        enableVibration = prefs.alarmVibrationEnabled
+                                    )
+                                }
+                                if (prefs.notificationsEnabled && prefs.achievementNotificationsEnabled) {
+                                    val unseen = appContainer.repository.getUnseenUnlockedAchievements()
+                                    unseen.take(2).forEach { ach ->
+                                        NotificationHelper.showAchievementUnlockedNotification(
+                                            appCtx,
+                                            ach.code,
+                                            ach.title,
+                                            ach.description
+                                        )
+                                    }
+                                }
+                            }
+                            advanced != null -> {
+                                FocentraWidgetProvider.refreshWidgets(appCtx)
+                                val isBreakTransition = advanced.pomodoroPhase != "FOCUS"
+                                val allowed = prefs.notificationsEnabled &&
+                                    if (isBreakTransition) prefs.breakRemindersEnabled else prefs.completionRemindersEnabled
+                                appContainer.soundManager.playSfx(
+                                    if (isBreakTransition) FocentraSfx.BREAK_START else FocentraSfx.BREAK_COMPLETE,
+                                    prefs
+                                )
+                                if (allowed) {
+                                    val msg = when {
+                                        advanced.pomodoroPhase == "FOCUS" && advanced.isPaused ->
+                                            "Break finished — tap to start your next focus cycle on ${advanced.subjectName}."
+                                        advanced.pomodoroPhase == "FOCUS" ->
+                                            "Break complete — time for the next focus cycle on ${advanced.subjectName}."
+                                        advanced.isPaused ->
+                                            "Focus cycle complete! Tap when ready for your ${advanced.targetDurationSeconds / 60}-minute break."
+                                        else ->
+                                            "Focus cycle complete! Enjoy a ${advanced.targetDurationSeconds / 60}-minute break."
+                                    }
+                                    NotificationHelper.showFocusCompleteAlarmNotification(
+                                        context = appCtx,
+                                        title = "Pomodoro Phase Complete",
+                                        body = msg,
+                                        enableVibration = prefs.alarmVibrationEnabled
+                                    )
+                                }
+                                if (!advanced.isPaused) {
+                                    ReminderScheduler.scheduleTimerCompleteAlarm(
+                                        appCtx,
+                                        advanced.targetEndAtMillis,
+                                        advanced.startedAtMillis
+                                    )
+                                }
+                            }
+                        }
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+                return
+            }
         }
 
         val title = intent.getStringExtra("title") ?: "Time to Focus"

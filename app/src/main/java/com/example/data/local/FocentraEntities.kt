@@ -230,5 +230,22 @@ data class AchievementEntity(
     val targetValue: Int,
     val currentValue: Int = 0,
     val unlockedAtMillis: Long? = null,
-    val iconName: String = "trophy"
+    val iconName: String = "trophy",
+    val category: String = "FOCUS", // FOCUS, CONSISTENCY, GOALS, TIME, PLANNING, SUBJECT, SPECIAL
+    val tier: String = "BRONZE", // BRONZE, SILVER, GOLD, PLATINUM, SPECIAL
+    val celebrationViewed: Boolean = false,
+    val eventSource: String = ""
 )
+
+@Entity(
+    tableName = "achievement_events",
+    indices = [Index(value = ["achievementCode"])]
+)
+data class AchievementEventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val achievementCode: String,
+    val eventType: String, // UNLOCKED, CELEBRATED, PROGRESS_MILESTONE
+    val sourceRecordId: String = "",
+    val eventTimestampMillis: Long = System.currentTimeMillis()
+)
+
