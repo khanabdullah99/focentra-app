@@ -1,0 +1,6 @@
+{
+  "name": "Focentra",
+  "description": "Study Smarter. Focus Deeper. Achieve More. An offline-first student productivity, focus timer, app blocker, study planner, and exam preparation app.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

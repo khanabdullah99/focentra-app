@@ -1,0 +1,446 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidCategory(cat) {
+      return cat in [
+        'Class 10 CBSE',
+        'Class 12 Science',
+        'JEE Preparation',
+        'NEET Preparation',
+        'Mathematics Focus',
+        'Physics Focus',
+        'General Study'
+      ];
+    }
+
+    function isValidRoomStatus(s) {
+      return s in ['OPEN', 'ACTIVE', 'COMPLETED'];
+    }
+
+    function isValidParticipantStatus(s) {
+      return s in ['STUDYING', 'ON_BREAK', 'COMPLETED', 'OFFLINE'];
+    }
+
+    function isValidReactionKey(k) {
+      return k in ['FOCUS_FIRE', 'KEEP_GOING', 'CLAP', 'BREAK_TIME', 'WELL_DONE', 'STUDY_VIBES'];
+    }
+
+    function isValidReportReason(r) {
+      return r in ['INAPPROPRIATE_NICKNAME', 'SPAM_REACTIONS', 'IMPERSONATION', 'DISRUPTIVE_BEHAVIOR', 'OTHER'];
+    }
+
+    function isValidParticipantEntry(entry) {
+      return entry is map &&
+        entry.keys().hasAll(['nickname', 'status', 'subject', 'avatarColorIndex', 'joinedAtMillis', 'lastSeenMillis']) &&
+        entry.keys().hasOnly(['nickname', 'status', 'subject', 'avatarColorIndex', 'joinedAtMillis', 'lastSeenMillis']) &&
+        entry.nickname is string && entry.nickname.size() >= 2 && entry.nickname.size() <= 24 &&
+        entry.status in ['STUDYING', 'ON_BREAK', 'COMPLETED'] &&
+        entry.subject is string && entry.subject.size() >= 1 && entry.subject.size() <= 40 &&
+        entry.avatarColorIndex is int && entry.avatarColorIndex >= 0 && entry.avatarColorIndex <= 7 &&
+        entry.joinedAtMillis is int && entry.joinedAtMillis >= 0 &&
+        entry.lastSeenMillis is int && entry.lastSeenMillis >= 0;
+    }
+
+    function isValidArenaRoom(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+        isValidCategory(data.category) &&
+        data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 40 &&
+        data.examTag is string && data.examTag.size() >= 2 && data.examTag.size() <= 20 &&
+        data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+        data.hostNickname is string && data.hostNickname.size() >= 2 && data.hostNickname.size() <= 24 &&
+        data.durationMinutes is int && data.durationMinutes >= 15 && data.durationMinutes <= 180 &&
+        data.privateRoom is bool &&
+        data.featured is bool &&
+        isValidRoomStatus(data.status) &&
+        data.memberUids is list && data.memberUids.size() <= 25 &&
+        (data.memberUids.size() == 0 || data.memberUids[0] is string) &&
+        data.bannedUids is list && data.bannedUids.size() <= 50 &&
+        (data.bannedUids.size() == 0 || data.bannedUids[0] is string) &&
+        data.participants is map && data.participants.size() <= 25 &&
+        data.participantCount is int && data.participantCount >= 0 && data.participantCount <= 25 &&
+        data.timerDurationSeconds is int && data.timerDurationSeconds >= 0 && data.timerDurationSeconds <= 10800 &&
+        data.timerEndsAtMillis is int && data.timerEndsAtMillis >= 0 &&
+        (!('timerStartedAt' in data) || data.timerStartedAt == null || isValidTimestamp(data.timerStartedAt)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidInviteCodeDoc(data) {
+      return data.roomId is string && isValidId(data.roomId) &&
+        data.roomName is string && data.roomName.size() >= 2 && data.roomName.size() <= 60 &&
+        isValidCategory(data.category) &&
+        data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 40 &&
+        data.examTag is string && data.examTag.size() >= 2 && data.examTag.size() <= 20 &&
+        data.durationMinutes is int && data.durationMinutes >= 15 && data.durationMinutes <= 180 &&
+        data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+        data.active is bool &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidRoomAccess(data, roomId) {
+      return data.roomId is string && data.roomId == roomId &&
+        data.userId is string && data.userId == request.auth.uid &&
+        isValidCode(data.inviteCode) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidReaction(data, roomId) {
+      return data.roomId is string && data.roomId == roomId &&
+        data.senderUid is string && data.senderUid == request.auth.uid &&
+        data.senderNickname is string && data.senderNickname.size() >= 2 && data.senderNickname.size() <= 24 &&
+        isValidReactionKey(data.reactionKey) &&
+        (!('targetNickname' in data) || data.targetNickname == null || (data.targetNickname is string && data.targetNickname.size() <= 24)) &&
+        data.privateRoom is bool &&
+        data.memberUids is list && data.memberUids.size() <= 25 &&
+        (data.memberUids.size() == 0 || data.memberUids[0] is string) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidLeaderboardEntry(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.nickname is string && data.nickname.size() >= 2 && data.nickname.size() <= 24 &&
+        data.avatarColorIndex is int && data.avatarColorIndex >= 0 && data.avatarColorIndex <= 7 &&
+        isValidCode(data.friendCode) &&
+        data.dailyMinutes is int && data.dailyMinutes >= 0 && data.dailyMinutes <= 1440 &&
+        data.weeklyMinutes is int && data.weeklyMinutes >= 0 && data.weeklyMinutes <= 10080 &&
+        data.monthlyMinutes is int && data.monthlyMinutes >= 0 && data.monthlyMinutes <= 44640 &&
+        data.dailyKey is string && data.dailyKey.size() == 10 &&
+        data.weekKey is string && data.weekKey.size() >= 7 && data.weekKey.size() <= 10 &&
+        data.monthKey is string && data.monthKey.size() == 7 &&
+        data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 3650 &&
+        data.goalsCompleted is int && data.goalsCompleted >= 0 && data.goalsCompleted <= 10000 &&
+        data.totalFocusHours is int && data.totalFocusHours >= 0 && data.totalFocusHours <= 100000 &&
+        data.score is int && data.score >= 0 &&
+        data.score <= (data.monthlyMinutes + data.streakDays * 30 + data.goalsCompleted * 50) &&
+        data.topSubject is string && data.topSubject.size() <= 30 &&
+        data.subjectMinutes is map && data.subjectMinutes.size() <= 15 &&
+        data.badges is list && data.badges.size() <= 12 &&
+        (data.badges.size() == 0 || data.badges[0] is string) &&
+        isValidParticipantStatus(data.status) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFriendCodeDoc(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+        data.nickname is string && data.nickname.size() >= 2 && data.nickname.size() <= 24 &&
+        data.avatarColorIndex is int && data.avatarColorIndex >= 0 && data.avatarColorIndex <= 7 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidFriendLink(data) {
+      return data.friendUid is string && data.friendUid.size() >= 1 && data.friendUid.size() <= 128 &&
+        data.friendNickname is string && data.friendNickname.size() >= 2 && data.friendNickname.size() <= 24 &&
+        isValidCode(data.friendCode) &&
+        data.avatarColorIndex is int && data.avatarColorIndex >= 0 && data.avatarColorIndex <= 7 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidVerifiedSession(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.sessionHash is string && data.sessionHash.size() >= 8 && data.sessionHash.size() <= 128 &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 40 &&
+        data.dayKey is string && data.dayKey.size() == 10 &&
+        data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 240 &&
+        data.completed is bool &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidSafetySettings(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.blockedUids is list && data.blockedUids.size() <= 100 &&
+        (data.blockedUids.size() == 0 || data.blockedUids[0] is string) &&
+        data.dmsDisabled is bool &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidReport(data) {
+      return data.reporterUid is string && data.reporterUid == request.auth.uid &&
+        data.reportedUid is string && data.reportedUid.size() >= 1 && data.reportedUid.size() <= 128 &&
+        data.reportedUid != request.auth.uid &&
+        (!('roomId' in data) || data.roomId == null || (data.roomId is string && data.roomId.size() <= 128)) &&
+        isValidReportReason(data.reason) &&
+        (!('note' in data) || data.note == null || (data.note is string && data.note.size() <= 300)) &&
+        data.status == 'SUBMITTED' &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    // --- 1. Study Rooms ---
+    match /arena_rooms/{roomId} {
+      allow get: if isSignedIn() && isValidId(roomId) && (
+        existing().privateRoom == false ||
+        request.auth.uid == existing().hostUid ||
+        request.auth.uid in existing().memberUids
+      );
+
+      allow list: if isSignedIn() && (
+        existing().privateRoom == false ||
+        request.auth.uid in existing().memberUids
+      );
+
+      allow create: if isSignedIn() && isValidId(roomId) &&
+        incoming().keys().hasAll([
+          'name', 'category', 'subject', 'examTag', 'hostUid', 'hostNickname',
+          'durationMinutes', 'privateRoom', 'featured', 'status', 'memberUids',
+          'bannedUids', 'participants', 'participantCount', 'timerDurationSeconds',
+          'timerEndsAtMillis', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'name', 'category', 'subject', 'examTag', 'hostUid', 'hostNickname',
+          'durationMinutes', 'privateRoom', 'featured', 'status', 'memberUids',
+          'bannedUids', 'participants', 'participantCount', 'timerDurationSeconds',
+          'timerStartedAt', 'timerEndsAtMillis', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().hostUid == request.auth.uid &&
+        incoming().featured == false &&
+        incoming().memberUids == [request.auth.uid] &&
+        incoming().bannedUids.size() == 0 &&
+        incoming().participants.keys().hasOnly([request.auth.uid]) &&
+        incoming().participantCount == incoming().participants.size() &&
+        isValidArenaRoom(incoming()) &&
+        (incoming().participants.size() == 0 || isValidParticipantEntry(incoming().participants[request.auth.uid]));
+
+      allow update: if isSignedIn() && isValidId(roomId) && isValidArenaRoom(incoming()) &&
+        incoming().hostUid == existing().hostUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().featured == existing().featured &&
+        incoming().privateRoom == existing().privateRoom &&
+        incoming().participantCount == incoming().participants.size() && (
+          // Action 1: Host updates timer / room status / settings / moderation (kick/ban)
+          (request.auth.uid == existing().hostUid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'category', 'subject', 'durationMinutes', 'status',
+              'memberUids', 'bannedUids', 'participants', 'participantCount',
+              'timerDurationSeconds', 'timerStartedAt', 'timerEndsAtMillis', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Join or update own participant presence in public room or verified private room
+          (!(request.auth.uid in existing().bannedUids) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'memberUids', 'participants', 'participantCount', 'updatedAt'
+            ]) &&
+            incoming().memberUids.hasAll(existing().memberUids) &&
+            incoming().memberUids.size() <= existing().memberUids.size() + 1 &&
+            (request.auth.uid in incoming().memberUids) &&
+            incoming().participants.diff(existing().participants).affectedKeys().hasOnly([request.auth.uid]) &&
+            (request.auth.uid in incoming().participants) &&
+            isValidParticipantEntry(incoming().participants[request.auth.uid]) &&
+            (
+              existing().privateRoom == false ||
+              request.auth.uid in existing().memberUids ||
+              existsAfter(/databases/$(database)/documents/arena_room_access/$(roomId + '__' + request.auth.uid))
+            )
+          ) ||
+          // Action 3: Leave room (remove only own UID from participants & memberUids)
+          (incoming().diff(existing()).affectedKeys().hasOnly([
+              'memberUids', 'participants', 'participantCount', 'updatedAt'
+            ]) &&
+            existing().memberUids.hasAll(incoming().memberUids) &&
+            incoming().participants.diff(existing().participants).affectedKeys().hasOnly([request.auth.uid]) &&
+            incoming().participants.diff(existing().participants).removedKeys().hasOnly([request.auth.uid]) &&
+            !(request.auth.uid in incoming().participants) &&
+            !(request.auth.uid in incoming().memberUids)
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(roomId) && existing().hostUid == request.auth.uid;
+
+      // Preset-only reactions (no DMs / no free text)
+      match /reactions/{reactionId} {
+        allow list: if isSignedIn() && (
+          existing().privateRoom == false ||
+          request.auth.uid in existing().memberUids
+        );
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(reactionId) && (
+          existing().privateRoom == false ||
+          request.auth.uid in existing().memberUids
+        );
+        allow create: if isSignedIn() && isValidId(roomId) && isValidId(reactionId) &&
+          incoming().keys().hasAll(['roomId', 'senderUid', 'senderNickname', 'reactionKey', 'privateRoom', 'memberUids', 'createdAt']) &&
+          incoming().keys().hasOnly(['roomId', 'senderUid', 'senderNickname', 'reactionKey', 'targetNickname', 'privateRoom', 'memberUids', 'createdAt']) &&
+          isValidReaction(incoming(), roomId) &&
+          exists(/databases/$(database)/documents/arena_rooms/$(roomId)) &&
+          !(request.auth.uid in get(/databases/$(database)/documents/arena_rooms/$(roomId)).data.bannedUids) &&
+          (
+            get(/databases/$(database)/documents/arena_rooms/$(roomId)).data.privateRoom == false ||
+            request.auth.uid in get(/databases/$(database)/documents/arena_rooms/$(roomId)).data.memberUids
+          );
+        allow update, delete: if false;
+      }
+    }
+
+    // --- 2. Private Room Invite Codes (no listing allowed) ---
+    match /arena_invite_codes/{code} {
+      allow get: if isSignedIn() && isValidCode(code);
+      allow list: if false;
+      allow create: if isSignedIn() && isValidCode(code) &&
+        incoming().keys().hasAll(['roomId', 'roomName', 'category', 'subject', 'examTag', 'durationMinutes', 'hostUid', 'active', 'createdAt']) &&
+        incoming().keys().hasOnly(['roomId', 'roomName', 'category', 'subject', 'examTag', 'durationMinutes', 'hostUid', 'active', 'createdAt']) &&
+        incoming().hostUid == request.auth.uid &&
+        isValidInviteCodeDoc(incoming());
+      allow update: if isSignedIn() && isValidCode(code) &&
+        existing().hostUid == request.auth.uid &&
+        incoming().hostUid == existing().hostUid &&
+        incoming().roomId == existing().roomId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidInviteCodeDoc(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['active', 'roomName', 'durationMinutes']);
+      allow delete: if isSignedIn() && isValidCode(code) && existing().hostUid == request.auth.uid;
+    }
+
+    // --- 3. Atomic Private Room Access Proofs ---
+    match /arena_room_access/{accessId} {
+      allow get: if isSignedIn() && isValidId(accessId) && existing().userId == request.auth.uid;
+      allow list: if false;
+      allow create: if isSignedIn() && isValidId(accessId) &&
+        incoming().keys().hasAll(['roomId', 'userId', 'inviteCode', 'createdAt']) &&
+        incoming().keys().hasOnly(['roomId', 'userId', 'inviteCode', 'createdAt']) &&
+        accessId == (incoming().roomId + '__' + request.auth.uid) &&
+        isValidRoomAccess(incoming(), incoming().roomId) &&
+        exists(/databases/$(database)/documents/arena_invite_codes/$(incoming().inviteCode)) &&
+        get(/databases/$(database)/documents/arena_invite_codes/$(incoming().inviteCode)).data.roomId == incoming().roomId &&
+        get(/databases/$(database)/documents/arena_invite_codes/$(incoming().inviteCode)).data.active == true;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(accessId) && existing().userId == request.auth.uid;
+    }
+
+    // --- 4. Public Nickname-Only Leaderboards ---
+    match /arena_leaderboard/{userId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(userId) && request.auth.uid == userId &&
+        incoming().keys().hasAll([
+          'userId', 'nickname', 'avatarColorIndex', 'friendCode',
+          'dailyMinutes', 'weeklyMinutes', 'monthlyMinutes',
+          'dailyKey', 'weekKey', 'monthKey',
+          'streakDays', 'goalsCompleted', 'totalFocusHours', 'score',
+          'topSubject', 'subjectMinutes', 'badges', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'nickname', 'avatarColorIndex', 'friendCode',
+          'dailyMinutes', 'weeklyMinutes', 'monthlyMinutes',
+          'dailyKey', 'weekKey', 'monthKey',
+          'streakDays', 'goalsCompleted', 'totalFocusHours', 'score',
+          'topSubject', 'subjectMinutes', 'badges', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidLeaderboardEntry(incoming(), userId);
+      allow update: if isSignedIn() && isValidId(userId) && request.auth.uid == userId &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().friendCode == existing().friendCode &&
+        isValidLeaderboardEntry(incoming(), userId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'nickname', 'avatarColorIndex',
+          'dailyMinutes', 'weeklyMinutes', 'monthlyMinutes',
+          'dailyKey', 'weekKey', 'monthKey',
+          'streakDays', 'goalsCompleted', 'totalFocusHours', 'score',
+          'topSubject', 'subjectMinutes', 'badges', 'status', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // --- 5. Friend Codes (direct lookup only; no listing) ---
+    match /arena_friend_codes/{code} {
+      allow get: if isSignedIn() && isValidCode(code);
+      allow list: if false;
+      allow create: if isSignedIn() && isValidCode(code) &&
+        incoming().keys().hasAll(['userId', 'nickname', 'avatarColorIndex', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'nickname', 'avatarColorIndex', 'createdAt']) &&
+        isValidFriendCodeDoc(incoming());
+      allow update: if isSignedIn() && isValidCode(code) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidFriendCodeDoc(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'avatarColorIndex']);
+      allow delete: if isSignedIn() && isValidCode(code) && existing().userId == request.auth.uid;
+    }
+
+    // --- 6. Owner-Scoped User Subcollections ---
+    match /users/{userId} {
+      allow read, write: if false;
+
+      match /friends/{friendUid} {
+        allow get: if isSignedIn() && request.auth.uid == userId && isValidId(friendUid);
+        allow list: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() && request.auth.uid == userId && isValidId(friendUid) &&
+          incoming().friendUid == friendUid &&
+          friendUid != userId &&
+          incoming().keys().hasAll(['friendUid', 'friendNickname', 'friendCode', 'avatarColorIndex', 'createdAt']) &&
+          incoming().keys().hasOnly(['friendUid', 'friendNickname', 'friendCode', 'avatarColorIndex', 'createdAt']) &&
+          isValidFriendLink(incoming());
+        allow update: if isSignedIn() && request.auth.uid == userId && isValidId(friendUid) &&
+          incoming().friendUid == existing().friendUid &&
+          incoming().createdAt == existing().createdAt &&
+          isValidFriendLink(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['friendNickname', 'avatarColorIndex']);
+        allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(friendUid);
+      }
+
+      // Immutable deduplication records to prevent duplicate session submissions
+      match /verified_sessions/{sessionKey} {
+        allow get: if isSignedIn() && request.auth.uid == userId && isValidId(sessionKey);
+        allow list: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() && request.auth.uid == userId && isValidId(sessionKey) &&
+          incoming().keys().hasAll(['userId', 'sessionHash', 'subject', 'dayKey', 'durationMinutes', 'completed', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'sessionHash', 'subject', 'dayKey', 'durationMinutes', 'completed', 'createdAt']) &&
+          incoming().sessionHash == sessionKey &&
+          isValidVerifiedSession(incoming(), userId);
+        allow update, delete: if false;
+      }
+
+      match /safety_settings/{docId} {
+        allow get: if isSignedIn() && request.auth.uid == userId && docId == 'default';
+        allow list: if false;
+        allow create, update: if isSignedIn() && request.auth.uid == userId && docId == 'default' &&
+          incoming().keys().hasAll(['userId', 'blockedUids', 'dmsDisabled', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'blockedUids', 'dmsDisabled', 'updatedAt']) &&
+          isValidSafetySettings(incoming(), userId);
+        allow delete: if false;
+      }
+    }
+
+    // --- 7. Private Minor-Safety Reports ---
+    match /arena_reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && existing().reporterUid == request.auth.uid;
+      allow list: if isSignedIn() && existing().reporterUid == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(reportId) &&
+        incoming().keys().hasAll(['reporterUid', 'reportedUid', 'reason', 'status', 'createdAt']) &&
+        incoming().keys().hasOnly(['reporterUid', 'reportedUid', 'roomId', 'reason', 'note', 'status', 'createdAt']) &&
+        isValidReport(incoming());
+      allow update, delete: if false;
+    }
+  }
+}

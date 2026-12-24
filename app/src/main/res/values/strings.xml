@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Focentra</string>
+    <string name="app_tagline">Focus deeply. Study calmly.</string>
+    <string name="scroll_stop_service_label">Focentra Focus Shield &amp; ScrollStop</string>
+    <string name="scroll_stop_service_description">Opt-in, strictly on-device protection for apps you choose to pause during study sessions, custom schedules, or daily usage limits, plus Reels/Shorts feeds inside Instagram, YouTube, Facebook, and Snapchat. Never blocks emergency calling, Android Settings, or uninstall controls. Never captures screenshots or uploads screen content.</string>
+    <string name="quick_tile_label">Focentra Focus</string>
+    <string name="widget_description">Track today\'s study progress and quickly launch a focus session.</string>
+    <string name="notif_channel_focus_name">Active Focus Session</string>
+    <string name="notif_channel_focus_desc">Shows your live focus timer countdown and quick controls.</string>
+    <string name="notif_channel_reminders_name">Study Reminders</string>
+    <string name="notif_channel_reminders_desc">Schedule reminders, daily goal encouragement, and exam countdown alerts.</string>
+</resources>

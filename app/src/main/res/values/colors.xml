@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="focentra_bg_dark">#03140D</color>
+    <color name="focentra_primary">#37D66F</color>
+    <color name="focentra_highlight">#8BFFA7</color>
+    <color name="focentra_surface">#111916</color>
+</resources>
