@@ -91,7 +91,20 @@ data class UserPreferences(
     val achievementNotificationsEnabled: Boolean = true,
     val lastDailyGoalCelebratedDayKey: String = "",
     val lastCelebratedStreakMilestone: Int = 0,
-    val lastStreakDayKeyCelebrated: String = ""
+    val lastStreakDayKeyCelebrated: String = "",
+    // Unified user profile identity (shared between Main Profile & Focentra Arena)
+    val avatarId: String = "leaf_emerald",
+    val username: String = "",
+    val bio: String = "",
+    val interestsCsv: String = "",
+    val subjectsCsv: String = "",
+    val pinnedBadgesCsv: String = "",
+    val profileVisibility: String = "FRIENDS",
+    val shareStreak: Boolean = true,
+    val shareActivity: Boolean = true,
+    val shareInRankings: Boolean = true,
+    val friendCode: String = "",
+    val highestStreakRecorded: Int = 0
 )
 
 data class PersistedTimerState(
@@ -205,6 +218,20 @@ class PreferencesRepository(private val context: Context) {
         val LAST_STREAK_MILESTONE_CELEBRATED = intPreferencesKey("last_streak_milestone_celebrated")
         val LAST_STREAK_DAY_CELEBRATED = stringPreferencesKey("last_streak_day_celebrated")
 
+        // Unified profile identity keys
+        val AVATAR_ID = stringPreferencesKey("profile_avatar_id")
+        val USERNAME = stringPreferencesKey("profile_username")
+        val BIO = stringPreferencesKey("profile_bio")
+        val INTERESTS_CSV = stringPreferencesKey("profile_interests_csv")
+        val SUBJECTS_CSV = stringPreferencesKey("profile_subjects_csv")
+        val PINNED_BADGES_CSV = stringPreferencesKey("profile_pinned_badges_csv")
+        val PROFILE_VISIBILITY = stringPreferencesKey("profile_visibility")
+        val SHARE_STREAK = booleanPreferencesKey("profile_share_streak")
+        val SHARE_ACTIVITY = booleanPreferencesKey("profile_share_activity")
+        val SHARE_IN_RANKINGS = booleanPreferencesKey("profile_share_in_rankings")
+        val FRIEND_CODE = stringPreferencesKey("profile_friend_code")
+        val HIGHEST_STREAK_RECORDED = intPreferencesKey("profile_highest_streak")
+
         // Persisted active timer keys for accurate process-death recovery
         val TIMER_ACTIVE = booleanPreferencesKey("timer_active")
         val TIMER_PAUSED = booleanPreferencesKey("timer_paused")
@@ -307,7 +334,19 @@ class PreferencesRepository(private val context: Context) {
         achievementNotificationsEnabled = p[Keys.NOTIF_ACHIEVEMENTS] ?: true,
         lastDailyGoalCelebratedDayKey = p[Keys.LAST_DAILY_GOAL_CELEBRATED_DAY] ?: "",
         lastCelebratedStreakMilestone = p[Keys.LAST_STREAK_MILESTONE_CELEBRATED] ?: 0,
-        lastStreakDayKeyCelebrated = p[Keys.LAST_STREAK_DAY_CELEBRATED] ?: ""
+        lastStreakDayKeyCelebrated = p[Keys.LAST_STREAK_DAY_CELEBRATED] ?: "",
+        avatarId = p[Keys.AVATAR_ID] ?: "leaf_emerald",
+        username = p[Keys.USERNAME] ?: "",
+        bio = p[Keys.BIO] ?: "",
+        interestsCsv = p[Keys.INTERESTS_CSV] ?: "",
+        subjectsCsv = p[Keys.SUBJECTS_CSV] ?: "",
+        pinnedBadgesCsv = p[Keys.PINNED_BADGES_CSV] ?: "",
+        profileVisibility = p[Keys.PROFILE_VISIBILITY] ?: "FRIENDS",
+        shareStreak = p[Keys.SHARE_STREAK] ?: true,
+        shareActivity = p[Keys.SHARE_ACTIVITY] ?: true,
+        shareInRankings = p[Keys.SHARE_IN_RANKINGS] ?: true,
+        friendCode = p[Keys.FRIEND_CODE] ?: "",
+        highestStreakRecorded = p[Keys.HIGHEST_STREAK_RECORDED] ?: 0
     )
 
     val userPreferences: Flow<UserPreferences> = context.focentraDataStore.data.map { p ->
@@ -422,6 +461,18 @@ class PreferencesRepository(private val context: Context) {
             p[Keys.LAST_DAILY_GOAL_CELEBRATED_DAY] = updated.lastDailyGoalCelebratedDayKey
             p[Keys.LAST_STREAK_MILESTONE_CELEBRATED] = updated.lastCelebratedStreakMilestone
             p[Keys.LAST_STREAK_DAY_CELEBRATED] = updated.lastStreakDayKeyCelebrated
+            p[Keys.AVATAR_ID] = updated.avatarId
+            p[Keys.USERNAME] = updated.username
+            p[Keys.BIO] = updated.bio
+            p[Keys.INTERESTS_CSV] = updated.interestsCsv
+            p[Keys.SUBJECTS_CSV] = updated.subjectsCsv
+            p[Keys.PINNED_BADGES_CSV] = updated.pinnedBadgesCsv
+            p[Keys.PROFILE_VISIBILITY] = updated.profileVisibility
+            p[Keys.SHARE_STREAK] = updated.shareStreak
+            p[Keys.SHARE_ACTIVITY] = updated.shareActivity
+            p[Keys.SHARE_IN_RANKINGS] = updated.shareInRankings
+            p[Keys.FRIEND_CODE] = updated.friendCode
+            p[Keys.HIGHEST_STREAK_RECORDED] = updated.highestStreakRecorded
         }
     }
 

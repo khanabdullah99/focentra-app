@@ -4,6 +4,8 @@ import com.example.data.local.FocusSessionEntity
 import com.example.domain.ArenaSocialConstants
 import com.example.domain.ArenaSocialEngine
 import com.example.domain.ChallengeType
+import com.example.domain.FriendRequestAction
+import com.example.domain.RelationshipStatus
 import com.example.domain.TimeUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -158,5 +160,81 @@ class ArenaSocialTest {
 
         val cappedScore = ArenaSocialEngine.computeHealthyGroupScore(weeklyMinutes = 99999, streakDays = 100, goalsCompleted = 50)
         assertEquals(240 * 7 + 30 * 15 + 14 * 35, cappedScore)
+    }
+
+    @Test
+    fun resolveRelationshipStatusHandlesAllSixStatesAndPrecedence() {
+        val me = "uid_me"
+        assertEquals(
+            RelationshipStatus.SELF,
+            ArenaSocialEngine.resolveRelationshipStatus(me, me, setOf(me), emptySet(), emptySet(), emptySet())
+        )
+        assertEquals(
+            RelationshipStatus.SELF,
+            ArenaSocialEngine.resolveRelationshipStatus(me, "  ", emptySet(), emptySet(), emptySet(), emptySet())
+        )
+        assertEquals(
+            RelationshipStatus.BLOCKED,
+            ArenaSocialEngine.resolveRelationshipStatus(me, "u_blk", setOf("u_blk"), emptySet(), emptySet(), setOf("u_blk"))
+        )
+        assertEquals(
+            RelationshipStatus.FRIENDS,
+            ArenaSocialEngine.resolveRelationshipStatus(me, "u_fr", setOf("u_fr"), setOf("u_fr"), emptySet(), emptySet())
+        )
+        assertEquals(
+            RelationshipStatus.INCOMING_REQUEST,
+            ArenaSocialEngine.resolveRelationshipStatus(me, "u_in", emptySet(), emptySet(), setOf("u_in"), emptySet())
+        )
+        assertEquals(
+            RelationshipStatus.REQUEST_SENT,
+            ArenaSocialEngine.resolveRelationshipStatus(me, "u_out", emptySet(), setOf("u_out"), emptySet(), emptySet())
+        )
+        assertEquals(
+            RelationshipStatus.NOT_FRIENDS,
+            ArenaSocialEngine.resolveRelationshipStatus(me, "u_new", emptySet(), emptySet(), emptySet(), emptySet())
+        )
+    }
+
+    @Test
+    fun resolveFriendRequestActionHandlesMutualRequestsAndCooldowns() {
+        val me = "uid_alice"
+        val peer = "uid_bob"
+        val now = 1_750_000_000_000L
+
+        // No existing request -> create new
+        assertEquals(
+            FriendRequestAction.CREATE_NEW,
+            ArenaSocialEngine.resolveFriendRequestAction(me, null, null, null, 0L, now)
+        )
+        // Simultaneous mutual request: peer already sent a PENDING request to me -> auto-accept
+        assertEquals(
+            FriendRequestAction.AUTO_ACCEPT_INCOMING,
+            ArenaSocialEngine.resolveFriendRequestAction(me, "PENDING", peer, me, now - 10_000L, now)
+        )
+        // I already sent a PENDING request -> do not duplicate
+        assertEquals(
+            FriendRequestAction.ALREADY_PENDING_OUTGOING,
+            ArenaSocialEngine.resolveFriendRequestAction(me, "PENDING", me, peer, now - 10_000L, now)
+        )
+        // Recently rejected -> cooldown enforced
+        assertEquals(
+            FriendRequestAction.COOLDOWN_REJECTED,
+            ArenaSocialEngine.resolveFriendRequestAction(me, "REJECTED", me, peer, now - 600_000L, now)
+        )
+        // Rejected over 1 hour ago -> allowed to resend existing doc
+        assertEquals(
+            FriendRequestAction.RESEND_EXISTING,
+            ArenaSocialEngine.resolveFriendRequestAction(me, "REJECTED", me, peer, now - 3_700_000L, now)
+        )
+        // Recently cancelled -> cooldown enforced
+        assertEquals(
+            FriendRequestAction.COOLDOWN_CANCELLED,
+            ArenaSocialEngine.resolveFriendRequestAction(me, "CANCELLED", me, peer, now - 15_000L, now)
+        )
+        // Cancelled over 60 seconds ago, previously sent by peer -> create fresh doc
+        assertEquals(
+            FriendRequestAction.CREATE_NEW,
+            ArenaSocialEngine.resolveFriendRequestAction(me, "CANCELLED", peer, me, now - 90_000L, now)
+        )
     }
 }

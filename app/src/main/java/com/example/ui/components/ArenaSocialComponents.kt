@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,7 +52,128 @@ import com.example.domain.ArenaSocialEngine
 import com.example.domain.SocialReportContentType
 import com.example.domain.StudyActivityDay
 import com.example.ui.SocialNotificationPrefs
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.sp
 import com.example.ui.theme.FocentraThemeTokens
+
+/**
+ * Compact inline action button for Arena rows and headers.
+ * Never forces fillMaxWidth() so sibling text fields and titles retain proper width.
+ */
+@Composable
+fun ArenaCompactButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .height(40.dp),
+        shape = RoundedCornerShape(12.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            disabledContainerColor = FocentraThemeTokens.colors.ringTrack,
+            disabledContentColor = FocentraThemeTokens.colors.textMuted
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp)
+    ) {
+        if (icon != null) {
+            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * Zero-double-padding segmented tab bar designed specifically for Arena sub-screens
+ * that already live inside the 16.dp horizontal contentPadding of Arena's LazyColumn.
+ */
+@Composable
+fun ArenaSubTabBar(
+    tabs: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = FocentraThemeTokens.colors
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = ext.card,
+        border = BorderStroke(1.dp, ext.cardBorder)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            tabs.forEachIndexed { idx, label ->
+                val selected = idx == selectedIndex
+                val bgColor by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "subtab_bg_$idx"
+                )
+                val borderColor by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else Color.Transparent,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "subtab_border_$idx"
+                )
+                val textColor by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "subtab_text_$idx"
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(bgColor)
+                        .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+                        .clickable { onSelect(idx) }
+                        .padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 12.5.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        ),
+                        color = textColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun CommunityRulesDialog(
@@ -63,11 +187,13 @@ fun CommunityRulesDialog(
         title = "Focentra Arena Rules",
         onDismiss = onDismiss,
         confirmButton = {
-            FocentraPrimaryButton(
-                text = if (alreadyAccepted) "Got It" else "Agree & Continue",
+            Button(
                 onClick = { onAccept(); onDismiss() },
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.testTag("arena_rules_accept_button")
-            )
+            ) {
+                Text(if (alreadyAccepted) "Got It" else "Agree & Continue", maxLines = 1)
+            }
         },
         dismissButton = if (onManageBlocked != null) {
             { TextButton(onClick = { onDismiss(); onManageBlocked() }) { Text("Blocked Users") } }
@@ -125,11 +251,13 @@ fun SocialReportDialog(
         title = "Report $targetLabel",
         onDismiss = onDismiss,
         confirmButton = {
-            FocentraPrimaryButton(
-                text = "Submit Report",
+            Button(
                 onClick = { onSubmit(selectedType, selectedReason, note.ifBlank { null }); onDismiss() },
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.testTag("social_report_submit_button")
-            )
+            ) {
+                Text("Submit Report", maxLines = 1)
+            }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
@@ -220,7 +348,10 @@ fun ArenaNotificationSheet(
             )
         } else {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 notifications.forEach { n ->

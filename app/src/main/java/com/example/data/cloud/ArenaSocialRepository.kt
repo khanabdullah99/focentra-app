@@ -5,6 +5,7 @@ import com.example.R
 import com.example.domain.ArenaReportReason
 import com.example.domain.ArenaSocialConstants
 import com.example.domain.ArenaSocialEngine
+import com.example.domain.FriendRequestAction
 import com.example.domain.SocialReportContentType
 import com.example.domain.StudyArenaEngine
 import com.google.firebase.Firebase
@@ -22,6 +23,11 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import java.util.UUID
+
+enum class FriendRequestOutcome {
+    SENT,
+    ACCEPTED_MUTUAL
+}
 
 /**
  * Firestore repository for Focentra Arena profiles, mutual friendships,
@@ -472,8 +478,60 @@ class ArenaSocialRepository(
             batch.delete(db.collection("arena_usernames").document(existing.username))
         }
 
+        // Keep arena_friend_codes in sync so 6-char friend code search works immediately
+        val effectiveCode = existing?.friendCode?.takeIf { StudyArenaEngine.isValidCode(it) } ?: safeCode
+        val avatarIndex = ArenaSocialConstants.AVATARS.indexOfFirst { it.id == avatarId }.coerceIn(0, 7)
+        val friendCodeRef = db.collection("arena_friend_codes").document(effectiveCode)
+        val existingCodeDoc = runCatching { friendCodeRef.get().await() }.getOrNull()
+        if (existingCodeDoc == null || !existingCodeDoc.exists()) {
+            batch.set(
+                friendCodeRef,
+                mapOf(
+                    "userId" to uid,
+                    "nickname" to safeName.take(24).let { if (it.length < 2) "Student" else it },
+                    "avatarColorIndex" to avatarIndex,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            )
+        } else if (existingCodeDoc.getString("userId") == uid) {
+            batch.update(
+                friendCodeRef,
+                mapOf(
+                    "nickname" to safeName.take(24).let { if (it.length < 2) "Student" else it },
+                    "avatarColorIndex" to avatarIndex
+                )
+            )
+        }
+
         batch.commit().await()
     }
+
+    suspend fun syncRulesAccepted(acceptedAtMillis: Long): Result<Unit> =
+        runCatchingFirestore(OperationType.UPDATE, "arena_profiles") {
+            val uid = requireUid()
+            db.collection("arena_profiles").document(uid)
+                .update(
+                    mapOf(
+                        "rulesAcceptedAtMillis" to acceptedAtMillis.coerceAtLeast(1L),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                .await()
+        }
+
+    suspend fun deleteMySocialProfile(username: String?, friendCode: String? = null): Result<Unit> =
+        runCatchingFirestore(OperationType.DELETE, "arena_profiles") {
+            val uid = requireUid()
+            val batch = db.batch()
+            batch.delete(db.collection("arena_profiles").document(uid))
+            if (!username.isNullOrBlank()) {
+                batch.delete(db.collection("arena_usernames").document(username.trim().lowercase()))
+            }
+            if (!friendCode.isNullOrBlank() && StudyArenaEngine.isValidCode(friendCode)) {
+                batch.delete(db.collection("arena_friend_codes").document(friendCode.trim().uppercase()))
+            }
+            batch.commit().await()
+        }
 
     // --- Mutual Friend Requests & Friendships ---
 
@@ -485,40 +543,60 @@ class ArenaSocialRepository(
         targetAvatarId: String,
         targetCode: String,
         blockedUids: Set<String>
-    ): Result<Unit> = runCatchingFirestore(OperationType.CREATE, "arena_friend_requests") {
+    ): Result<FriendRequestOutcome> = runCatchingFirestore(OperationType.CREATE, "arena_friend_requests") {
         val uid = requireUid()
+        if (targetUid.isBlank()) throw IllegalArgumentException("User not found.")
         if (targetUid == uid) throw IllegalArgumentException("You cannot add yourself.")
         if (targetUid in blockedUids) throw IllegalStateException("Unblock this student before sending a friend request.")
         val pairId = ArenaSocialEngine.deterministicPairId(uid, targetUid)
 
         val friendSnap = db.collection("arena_friendships").document(pairId).get().await()
-        if (friendSnap.exists()) throw IllegalStateException("You are already study friends.")
+        if (friendSnap.exists()) throw IllegalStateException("Already friends.")
 
         val reqRef = db.collection("arena_friend_requests").document(pairId)
         val existingReq = reqRef.get().await()
         if (existingReq.exists()) {
             val status = existingReq.getString("status").orEmpty()
-            if (status == "PENDING") throw IllegalStateException("A friend request is already pending.")
-            if (existingReq.getString("senderUid") == uid) {
-                reqRef.update(
-                    mapOf(
-                        "status" to "PENDING",
-                        "senderName" to myProfile.displayName.take(28),
-                        "senderAvatarId" to myProfile.avatarId.take(32),
-                        "updatedAt" to FieldValue.serverTimestamp()
+            val existingSender = existingReq.getString("senderUid").orEmpty()
+            val existingReceiver = existingReq.getString("receiverUid").orEmpty()
+            val updatedAtMillis = existingReq.getTimestamp("updatedAt")?.toDate()?.time ?: 0L
+            val nowMillis = System.currentTimeMillis()
+            when (ArenaSocialEngine.resolveFriendRequestAction(uid, status, existingSender, existingReceiver, updatedAtMillis, nowMillis)) {
+                FriendRequestAction.AUTO_ACCEPT_INCOMING -> {
+                    val parsed = parseFriendRequest(existingReq)
+                        ?: throw IllegalStateException("Friend request could not be accepted.")
+                    acceptFriendRequest(parsed).getOrThrow()
+                    return@runCatchingFirestore FriendRequestOutcome.ACCEPTED_MUTUAL
+                }
+                FriendRequestAction.ALREADY_PENDING_OUTGOING ->
+                    throw IllegalStateException("Request already sent.")
+                FriendRequestAction.COOLDOWN_REJECTED -> {
+                    val minsLeft = (((3_600_000L - (nowMillis - updatedAtMillis)) + 59_999L) / 60_000L).coerceAtLeast(1L)
+                    throw IllegalStateException("Please wait $minsLeft min before sending another request.")
+                }
+                FriendRequestAction.COOLDOWN_CANCELLED ->
+                    throw IllegalStateException("Please wait a moment before re-sending this request.")
+                FriendRequestAction.RESEND_EXISTING -> {
+                    reqRef.update(
+                        mapOf(
+                            "status" to "PENDING",
+                            "senderName" to myProfile.displayName.take(28),
+                            "senderAvatarId" to myProfile.avatarId.take(32),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                    sendNotificationSafe(
+                        recipientUid = targetUid,
+                        senderName = myProfile.displayName,
+                        eventType = "FRIEND_REQUEST",
+                        title = "New friend request",
+                        body = "${myProfile.displayName} wants to connect as a study friend.",
+                        relatedEntityId = pairId
                     )
-                ).await()
-                sendNotificationSafe(
-                    recipientUid = targetUid,
-                    senderName = myProfile.displayName,
-                    eventType = "FRIEND_REQUEST",
-                    title = "New friend request",
-                    body = "${myProfile.displayName} wants to connect as a study friend.",
-                    relatedEntityId = pairId
-                )
-                return@runCatchingFirestore
+                    return@runCatchingFirestore FriendRequestOutcome.SENT
+                }
+                FriendRequestAction.CREATE_NEW -> reqRef.delete().await()
             }
-            reqRef.delete().await()
         }
 
         val safeTargetCode = if (StudyArenaEngine.isValidCode(targetCode)) targetCode else "FRIEND"
@@ -547,6 +625,7 @@ class ArenaSocialRepository(
             body = "${myProfile.displayName} wants to connect as a study friend.",
             relatedEntityId = pairId
         )
+        FriendRequestOutcome.SENT
     }
 
     /**
@@ -642,6 +721,8 @@ class ArenaSocialRepository(
     ): Result<Unit> = runCatchingFirestore(OperationType.CREATE, "arena_conversations/${conversation.id}/messages") {
         val uid = requireUid()
         if (conversation.status == "BLOCKED") throw IllegalStateException("This conversation is blocked.")
+        val friendshipSnap = db.collection("arena_friendships").document(conversation.id).get().await()
+        if (!friendshipSnap.exists()) throw IllegalStateException("Messaging is only available between accepted friends.")
         val filter = ArenaSocialEngine.filterMessageSafety(rawText)
         if (!filter.isAllowed) throw IllegalArgumentException(filter.blockedReason ?: "Message blocked by safety filter.")
 

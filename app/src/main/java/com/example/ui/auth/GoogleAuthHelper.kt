@@ -204,11 +204,15 @@ fun GoogleSignInButton(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context) { runCatching { CredentialManager.create(context) }.getOrNull() }
     var isLoading by remember { mutableStateOf(false) }
 
     Button(
         onClick = {
+            if (credentialManager == null) {
+                onAuthError("Google Sign-In is unavailable on this device.")
+                return@Button
+            }
             isLoading = true
             onGoogleSignInClicked(
                 context = context,

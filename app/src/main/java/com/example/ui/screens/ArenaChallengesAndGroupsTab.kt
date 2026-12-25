@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,14 +61,15 @@ import com.example.domain.ArenaSocialConstants
 import com.example.domain.ArenaSocialEngine
 import com.example.domain.ChallengeType
 import com.example.domain.SocialReportContentType
+import com.example.ui.components.ArenaCompactButton
 import com.example.ui.components.ArenaGroupAvatarArt
+import com.example.ui.components.ArenaSubTabBar
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.FocentraCard
 import com.example.ui.components.FocentraChip
 import com.example.ui.components.FocentraDialog
 import com.example.ui.components.FocentraPrimaryButton
 import com.example.ui.components.FocentraProgressBar
-import com.example.ui.components.FocentraSegmentedTabs
 import com.example.ui.components.FocentraTextField
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
@@ -75,9 +78,8 @@ import com.example.ui.theme.MonoFontFamily
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ArenaChallengesAndGroupsTab(
+fun ArenaChallengesTab(
     currentUserId: String,
-    myScore: Int,
     myChallenges: List<ArenaChallengeDoc>,
     invitedChallenges: List<ArenaChallengeDoc>,
     publicChallenges: List<ArenaChallengeDoc>,
@@ -89,46 +91,57 @@ fun ArenaChallengesAndGroupsTab(
     onJoinChallenge: (ArenaChallengeDoc) -> Unit,
     onLeaveChallenge: (ArenaChallengeDoc) -> Unit,
     onSyncChallenge: (ArenaChallengeDoc) -> Unit,
-    onCreateGroup: (name: String, avatarKey: String, desc: String, category: String, subject: String, rules: String, isPrivate: Boolean, limit: Int) -> Unit,
-    onJoinGroup: (ArenaGroupDoc) -> Unit,
-    onOpenGroup: (ArenaGroupDoc) -> Unit,
-    onReport: (uid: String, label: String, type: SocialReportContentType) -> Unit,
     preselectedFriendUid: String? = null,
-    onClearPreselectedFriend: () -> Unit = {}
+    onClearPreselectedFriend: () -> Unit = {},
+    requestedOpenCreate: Boolean = false,
+    onOpenCreateConsumed: () -> Unit = {}
 ) {
     val ext = FocentraThemeTokens.colors
-    var subTab by remember { mutableIntStateOf(0) }
-    var showCreateChallenge by remember(preselectedFriendUid) { mutableStateOf(preselectedFriendUid != null) }
-    var showCreateGroup by remember { mutableStateOf(false) }
-    var selectedCategory by remember { mutableStateOf("All") }
+    var subTab by remember { mutableIntStateOf(0) } // 0 = Challenges, 1 = Rankings
+    var showCreateChallenge by remember(preselectedFriendUid, requestedOpenCreate) {
+        mutableStateOf(preselectedFriendUid != null || requestedOpenCreate)
+    }
     var rankScope by remember { mutableStateOf("Weekly") }
 
     val friendUids = remember(friendships) { friendships.map { it.otherUid(currentUserId) }.toSet() + currentUserId }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        FocentraSegmentedTabs(
-            tabs = listOf("Challenges", "Communities", "Rankings"),
+        ArenaSubTabBar(
+            tabs = listOf("Challenges", "Rankings"),
             selectedIndex = subTab,
-            onSelect = { subTab = it },
-            modifier = Modifier.fillMaxWidth()
+            onSelect = { subTab = it }
         )
 
         when (subTab) {
             0 -> {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Healthy Study Challenges", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onBackground)
-                    FocentraPrimaryButton(
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Study Challenges",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "Real completed sessions with daily caps.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    ArenaCompactButton(
                         text = "New",
                         icon = Icons.Default.Add,
                         onClick = { showCreateChallenge = true },
                         modifier = Modifier.testTag("create_challenge_button")
                     )
                 }
-                Text(
-                    "Progress comes strictly from real completed sessions with healthy daily caps.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ext.textMuted
-                )
 
                 if (invitedChallenges.isNotEmpty()) {
                     SectionHeader(title = "Invitations (${invitedChallenges.size})")
@@ -173,53 +186,8 @@ fun ArenaChallengesAndGroupsTab(
             }
 
             1 -> {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Study Communities", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onBackground)
-                    FocentraPrimaryButton(
-                        text = "Create",
-                        icon = Icons.Default.Add,
-                        onClick = { showCreateGroup = true },
-                        modifier = Modifier.testTag("create_group_button")
-                    )
-                }
-
-                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FocentraChip(label = "All", selected = selectedCategory == "All", onClick = { selectedCategory = "All" })
-                    ArenaSocialConstants.COMMUNITY_CATEGORIES.forEach { cat ->
-                        FocentraChip(label = cat, selected = selectedCategory == cat, onClick = { selectedCategory = cat })
-                    }
-                }
-
-                if (myGroups.isNotEmpty()) {
-                    SectionHeader(title = "Your Communities")
-                    myGroups.forEach { g ->
-                        GroupSummaryCard(g, isMember = true, onOpen = { onOpenGroup(g) }, onJoin = {}, onReport = { onReport(g.ownerId, g.name, SocialReportContentType.GROUP) })
-                    }
-                }
-
-                val discoverGroups = publicGroups.filter { pub ->
-                    myGroups.none { it.id == pub.id } &&
-                        (selectedCategory == "All" || pub.category.equals(selectedCategory, ignoreCase = true))
-                }
-                SectionHeader(title = "Discover Communities")
-                if (discoverGroups.isEmpty()) {
-                    EmptyStateCard(
-                        icon = Icons.Default.Groups,
-                        title = "No communities here yet",
-                        description = "Start a focused study group for your exam or subject.",
-                        ctaText = "Create Community",
-                        onCta = { showCreateGroup = true }
-                    )
-                } else {
-                    discoverGroups.forEach { g ->
-                        GroupSummaryCard(g, isMember = false, onOpen = { onOpenGroup(g) }, onJoin = { onJoinGroup(g) }, onReport = { onReport(g.ownerId, g.name, SocialReportContentType.GROUP) })
-                    }
-                }
-            }
-
-            2 -> {
                 Text(
-                    "Activity-based estimates with balanced consistency scoring. You can opt out in Profile privacy settings.",
+                    "Balanced consistency rankings. Opt out anytime in Profile privacy settings.",
                     style = MaterialTheme.typography.labelSmall,
                     color = ext.textMuted
                 )
@@ -298,12 +266,92 @@ fun ArenaChallengesAndGroupsTab(
                 onCreateChallenge(title, desc, type, subject, target, days, vis, invited)
                 showCreateChallenge = false
                 onClearPreselectedFriend()
+                onOpenCreateConsumed()
             },
             onDismiss = {
                 showCreateChallenge = false
                 onClearPreselectedFriend()
+                onOpenCreateConsumed()
             }
         )
+    }
+}
+
+@Composable
+fun ArenaCommunitiesTab(
+    myGroups: List<ArenaGroupDoc>,
+    publicGroups: List<ArenaGroupDoc>,
+    onCreateGroup: (name: String, avatarKey: String, desc: String, category: String, subject: String, rules: String, isPrivate: Boolean, limit: Int) -> Unit,
+    onJoinGroup: (ArenaGroupDoc) -> Unit,
+    onOpenGroup: (ArenaGroupDoc) -> Unit,
+    onReport: (uid: String, label: String, type: SocialReportContentType) -> Unit
+) {
+    val ext = FocentraThemeTokens.colors
+    var showCreateGroup by remember { mutableStateOf(false) }
+    var selectedCategory by remember { mutableStateOf("All") }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Study Communities",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "Focused circles by exam or subject.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            ArenaCompactButton(
+                text = "Create",
+                icon = Icons.Default.Add,
+                onClick = { showCreateGroup = true },
+                modifier = Modifier.testTag("create_group_button")
+            )
+        }
+
+        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FocentraChip(label = "All", selected = selectedCategory == "All", onClick = { selectedCategory = "All" })
+            ArenaSocialConstants.COMMUNITY_CATEGORIES.forEach { cat ->
+                FocentraChip(label = cat, selected = selectedCategory == cat, onClick = { selectedCategory = cat })
+            }
+        }
+
+        if (myGroups.isNotEmpty()) {
+            SectionHeader(title = "Your Communities")
+            myGroups.forEach { g ->
+                GroupSummaryCard(g, isMember = true, onOpen = { onOpenGroup(g) }, onJoin = {}, onReport = { onReport(g.ownerId, g.name, SocialReportContentType.GROUP) })
+            }
+        }
+
+        val discoverGroups = publicGroups.filter { pub ->
+            myGroups.none { it.id == pub.id } &&
+                (selectedCategory == "All" || pub.category.equals(selectedCategory, ignoreCase = true))
+        }
+        SectionHeader(title = "Discover Communities")
+        if (discoverGroups.isEmpty()) {
+            EmptyStateCard(
+                icon = Icons.Default.Groups,
+                title = "No communities here yet",
+                description = "Start a focused study group for your exam or subject.",
+                ctaText = "Create Community",
+                onCta = { showCreateGroup = true }
+            )
+        } else {
+            discoverGroups.forEach { g ->
+                GroupSummaryCard(g, isMember = false, onOpen = { onOpenGroup(g) }, onJoin = { onJoinGroup(g) }, onReport = { onReport(g.ownerId, g.name, SocialReportContentType.GROUP) })
+            }
+        }
     }
 
     if (showCreateGroup) {
@@ -334,30 +382,65 @@ private fun ChallengeCard(
     val daysLeft = ((c.endAtMillis - System.currentTimeMillis()) / 86_400_000L).coerceAtLeast(0L)
 
     FocentraCard(modifier = Modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(c.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${type.label} • ${c.participantUids.size} student(s) • ${daysLeft}d left", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                Text(
+                    c.title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "${type.label} • ${c.participantUids.size} student(s) • ${daysLeft}d left",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-            StatusPill(text = if (completed) "Completed" else type.label, color = if (completed) MaterialTheme.colorScheme.primary else ext.amberHighlight)
+            StatusPill(
+                text = if (completed) "Done" else "${daysLeft}d left",
+                color = if (completed) MaterialTheme.colorScheme.primary else ext.amberHighlight
+            )
         }
         if (c.description.isNotBlank()) {
-            Spacer(Modifier.height(4.dp))
-            Text(c.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(6.dp))
+            Text(c.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         if (!isInvite) {
             FocentraProgressBar(progress = ratio)
             Spacer(Modifier.height(4.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("$myProgress / ${c.targetValue} ${type.unitLabel}", style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily), color = MaterialTheme.colorScheme.primary)
-                Row {
-                    TextButton(onClick = onSync) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "$myProgress / ${c.targetValue} ${type.unitLabel}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily, fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = onSync,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
                         Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Sync")
+                        Text("Sync", maxLines = 1)
                     }
-                    TextButton(onClick = onLeave) { Text("Leave", color = ext.textMuted) }
+                    TextButton(
+                        onClick = onLeave,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) { Text("Leave", color = ext.textMuted, maxLines = 1) }
                 }
             }
         } else {
@@ -380,23 +463,47 @@ private fun GroupSummaryCard(
             .fillMaxWidth()
             .clickable { if (isMember) onOpen() }
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             ArenaGroupAvatarArt(avatarKey = g.avatarKey, size = 46.dp)
-            Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(g.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (g.visibility == "PRIVATE") Icon(Icons.Default.Lock, contentDescription = "Private", tint = ext.textMuted, modifier = Modifier.size(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(
+                        g.name,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (g.visibility == "PRIVATE") {
+                        Icon(Icons.Default.Lock, contentDescription = "Private", tint = ext.textMuted, modifier = Modifier.size(14.dp))
+                    }
                 }
-                Text("${g.category} • ${g.memberCount}/${g.memberLimit} members", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                Text(
+                    "${g.category} • ${g.memberCount}/${g.memberLimit}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             if (isMember) {
-                TextButton(onClick = onOpen) { Text("Open") }
+                TextButton(
+                    onClick = onOpen,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) { Text("Open", maxLines = 1) }
             } else {
-                FocentraPrimaryButton(text = if (g.visibility == "PRIVATE") "Request" else "Join", onClick = onJoin)
+                ArenaCompactButton(
+                    text = if (g.visibility == "PRIVATE") "Request" else "Join",
+                    onClick = onJoin
+                )
             }
             IconButton(onClick = onReport) {
-                Icon(Icons.Default.Flag, contentDescription = "Report community", tint = ext.warning)
+                Icon(Icons.Default.Flag, contentDescription = "Report community", tint = ext.warning, modifier = Modifier.size(18.dp))
             }
         }
         if (g.description.isNotBlank()) {
@@ -409,19 +516,38 @@ private fun GroupSummaryCard(
 @Composable
 private fun LeaderboardRowCard(rank: Int, name: String, sub: String, metric: String, isMe: Boolean) {
     val ext = FocentraThemeTokens.colors
-    FocentraCard(modifier = Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    FocentraCard(
+        modifier = Modifier.fillMaxWidth(),
+        highlightedBorder = isMe
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Text(
                 "#$rank",
                 style = MaterialTheme.typography.titleSmall.copy(fontFamily = MonoFontFamily, fontWeight = FontWeight.Bold),
                 color = if (rank <= 3) ext.amberHighlight else ext.textMuted,
-                modifier = Modifier.width(34.dp)
+                modifier = Modifier.width(34.dp),
+                maxLines = 1
             )
             Column(modifier = Modifier.weight(1f)) {
-                Text(if (isMe) "$name (You)" else name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = if (isMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(sub, style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                Text(
+                    if (isMe) "$name (You)" else name,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (isMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(sub, style = MaterialTheme.typography.labelSmall, color = ext.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(metric, style = MaterialTheme.typography.labelLarge.copy(fontFamily = MonoFontFamily, fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
+            Text(
+                metric,
+                style = MaterialTheme.typography.labelLarge.copy(fontFamily = MonoFontFamily, fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1
+            )
         }
     }
 }
@@ -466,7 +592,7 @@ fun ArenaGroupDetailScreen(
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(group.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${group.category} • ${group.memberCount} members • Code ${group.inviteCode}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                Text("${group.category} • ${group.memberCount} members • Code ${group.inviteCode}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             IconButton(onClick = { onReport(group.ownerId, SocialReportContentType.GROUP) }) {
                 Icon(Icons.Default.Flag, contentDescription = "Report group", tint = ext.warning)
@@ -483,11 +609,16 @@ fun ArenaGroupDetailScreen(
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             FocentraChip(label = "Discussion", selected = !showManage, onClick = { showManage = false })
             FocentraChip(label = if (isMod && group.pendingUids.isNotEmpty()) "Members (${group.pendingUids.size})" else "Members", selected = showManage, onClick = { showManage = true })
+            Spacer(Modifier.weight(1f))
             if (!isOwner) {
-                TextButton(onClick = onLeaveGroup) { Text("Leave", color = ext.danger) }
+                TextButton(onClick = onLeaveGroup) { Text("Leave", color = ext.danger, maxLines = 1) }
             }
         }
 
@@ -495,7 +626,7 @@ fun ArenaGroupDetailScreen(
             if (isMod) {
                 FocentraCard(modifier = Modifier.fillMaxWidth()) {
                     FocentraTextField(value = announcementDraft, onValueChange = { if (it.length <= 240) announcementDraft = it }, label = "Community announcement")
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                     FocentraPrimaryButton(text = "Update Announcement", onClick = { onPostAnnouncement(announcementDraft) }, modifier = Modifier.fillMaxWidth())
                 }
                 if (group.pendingUids.isNotEmpty()) {
@@ -523,15 +654,19 @@ fun ArenaGroupDetailScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("#${idx + 1}", style = MaterialTheme.typography.labelLarge.copy(fontFamily = MonoFontFamily), color = ext.amberHighlight, modifier = Modifier.width(30.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(memberName, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
+                            Text(memberName, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("$role • $score pts", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
                         }
                         if (isOwner && uid != currentUserId) {
                             val isMemberMod = uid in group.moderatorUids
-                            TextButton(onClick = { onSetMod(uid, !isMemberMod) }) { Text(if (isMemberMod) "Demote" else "Mod") }
+                            TextButton(onClick = { onSetMod(uid, !isMemberMod) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                Text(if (isMemberMod) "Demote" else "Mod", maxLines = 1)
+                            }
                         }
                         if (isMod && uid != group.ownerId && uid != currentUserId) {
-                            TextButton(onClick = { onRemoveMember(uid, true) }) { Text("Ban", color = ext.danger) }
+                            TextButton(onClick = { onRemoveMember(uid, true) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                Text("Ban", color = ext.danger, maxLines = 1)
+                            }
                         }
                     }
                 }
@@ -542,8 +677,8 @@ fun ArenaGroupDetailScreen(
             } else {
                 messages.forEach { msg ->
                     FocentraCard(modifier = Modifier.fillMaxWidth()) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(msg.senderName, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(msg.senderName, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             val ts = msg.createdAt?.toDate()?.time ?: 0L
                             if (ts > 0L) Text(ArenaSocialEngine.formatRelativeTime(ts), style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
                         }
@@ -604,14 +739,17 @@ private fun CreateChallengeDialog(
         title = "Create Study Challenge",
         onDismiss = onDismiss,
         confirmButton = {
-            FocentraPrimaryButton(
-                text = "Launch",
+            Button(
+                enabled = title.trim().length >= 3,
+                shape = RoundedCornerShape(12.dp),
                 onClick = {
                     val t = target.toIntOrNull()?.coerceIn(1, type.maxTarget) ?: type.defaultTarget
                     val d = days.toIntOrNull()?.coerceIn(1, 30) ?: 7
                     if (title.trim().length >= 3) onCreate(title, desc, type, subject, t, d, if (isPublic) "PUBLIC" else "FRIENDS", invited.toList())
                 }
-            )
+            ) {
+                Text("Launch", maxLines = 1)
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     ) {
@@ -663,12 +801,15 @@ private fun CreateGroupDialog(
         title = "Create Study Community",
         onDismiss = onDismiss,
         confirmButton = {
-            FocentraPrimaryButton(
-                text = "Create",
+            Button(
+                enabled = name.trim().length >= 3,
+                shape = RoundedCornerShape(12.dp),
                 onClick = {
                     if (name.trim().length >= 3) onCreate(name, "book_jade", desc, category, category, rules, isPrivate, 30)
                 }
-            )
+            ) {
+                Text("Create", maxLines = 1)
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     ) {

@@ -811,8 +811,12 @@ service cloud.firestore {
               'readByMillis', 'participantNames', 'participantAvatars', 'updatedAt'
             ])
           ) ||
-          // Block or unblock conversation participant
-          (incoming().diff(existing()).affectedKeys().hasOnly(['blockedBy', 'status', 'updatedAt']))
+          // Block or unblock ONLY your own UID in blockedBy; never remove the other user's block
+          (incoming().diff(existing()).affectedKeys().hasOnly(['blockedBy', 'status', 'updatedAt']) &&
+            incoming().blockedBy.toSet().difference(existing().blockedBy.toSet()).hasOnly([request.auth.uid]) &&
+            existing().blockedBy.toSet().difference(incoming().blockedBy.toSet()).hasOnly([request.auth.uid]) &&
+            ((incoming().blockedBy.size() == 0 && incoming().status == 'ACTIVE') ||
+             (incoming().blockedBy.size() > 0 && incoming().status == 'BLOCKED')))
         );
 
       allow delete: if false;
@@ -835,6 +839,7 @@ service cloud.firestore {
           (request.auth.uid in incoming().memberUids) &&
           isValidMessage(incoming(), conversationId) &&
           exists(/databases/$(database)/documents/arena_conversations/$(conversationId)) &&
+          exists(/databases/$(database)/documents/arena_friendships/$(conversationId)) &&
           get(/databases/$(database)/documents/arena_conversations/$(conversationId)).data.status == 'ACTIVE' &&
           (request.auth.uid in get(/databases/$(database)/documents/arena_conversations/$(conversationId)).data.participantIds) &&
           incoming().memberUids == get(/databases/$(database)/documents/arena_conversations/$(conversationId)).data.participantIds;
@@ -882,6 +887,7 @@ service cloud.firestore {
         ]) &&
         incoming().ownerId == request.auth.uid &&
         incoming().memberUids == [request.auth.uid] &&
+        incoming().moderatorUids.size() == 0 &&
         incoming().memberCount == 1 &&
         incoming().bannedUids.size() == 0 &&
         incoming().pendingUids.size() == 0 &&
@@ -919,9 +925,11 @@ service cloud.firestore {
               incoming().pendingUids.hasAll(existing().pendingUids) &&
               incoming().diff(existing()).affectedKeys().hasOnly(['pendingUids', 'updatedAt'])))
           ) ||
-          // Member leaves group or updates their own score
+          // Member leaves group or updates their own score/name only
           ((request.auth.uid in existing().memberUids) &&
-            ((incoming().diff(existing()).affectedKeys().hasOnly(['memberScores', 'memberNames', 'updatedAt'])) ||
+            ((incoming().diff(existing()).affectedKeys().hasOnly(['memberScores', 'memberNames', 'updatedAt']) &&
+              incoming().memberScores.diff(existing().memberScores).affectedKeys().hasOnly([request.auth.uid]) &&
+              incoming().memberNames.diff(existing().memberNames).affectedKeys().hasOnly([request.auth.uid])) ||
              (request.auth.uid != existing().ownerId &&
               !(request.auth.uid in incoming().memberUids) &&
               existing().memberUids.hasAll(incoming().memberUids) &&
@@ -938,6 +946,7 @@ service cloud.firestore {
           incoming().keys().hasAll(['groupId', 'senderUid', 'senderName', 'text', 'memberUids', 'createdAt']) &&
           incoming().keys().hasOnly(['groupId', 'senderUid', 'senderName', 'text', 'memberUids', 'createdAt']) &&
           incoming().senderUid == request.auth.uid &&
+          (request.auth.uid in incoming().memberUids) &&
           isValidGroupMessage(incoming(), groupId) &&
           exists(/databases/$(database)/documents/arena_groups/$(groupId)) &&
           (request.auth.uid in get(/databases/$(database)/documents/arena_groups/$(groupId)).data.memberUids);
@@ -993,13 +1002,15 @@ service cloud.firestore {
               'title', 'description', 'invitedUids', 'status', 'updatedAt'
             ])
           ) ||
-          // Invited or public user joins, or participant leaves/updates progress
+          // Invited or public user joins, or participant leaves/updates ONLY their own progress/name
           ((existing().visibility == 'PUBLIC' ||
             request.auth.uid in existing().invitedUids ||
             request.auth.uid in existing().participantUids) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'participantUids', 'invitedUids', 'participantNames', 'participantProgress', 'status', 'updatedAt'
-            ])
+            ]) &&
+            incoming().participantProgress.diff(existing().participantProgress).affectedKeys().hasOnly([request.auth.uid]) &&
+            incoming().participantNames.diff(existing().participantNames).affectedKeys().hasOnly([request.auth.uid])
           )
         );
 

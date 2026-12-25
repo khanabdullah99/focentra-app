@@ -77,6 +77,7 @@ import com.example.ui.FocentraViewModel
 import com.example.ui.components.FocentraAnimatedFlame
 import com.example.ui.components.FocentraBackdrop
 import com.example.ui.components.FocentraCard
+import com.example.ui.components.ArenaAvatarArt
 import com.example.ui.components.FocentraHeroCard
 import com.example.ui.components.FocentraIconWell
 import com.example.ui.components.FocentraInfoCard
@@ -376,24 +377,10 @@ fun HomeScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                brush = Brush.linearGradient(
-                                                    colors = listOf(ext.emerald, ext.forestDeep)
-                                                )
-                                            )
-                                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = avatarInitial,
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onBackground
-                                        )
-                                    }
+                                    ArenaAvatarArt(
+                                        avatarId = prefs.avatarId,
+                                        size = 38.dp
+                                    )
                                     Icon(
                                         imageVector = Icons.Default.ExpandMore,
                                         contentDescription = "Profile",

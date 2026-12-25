@@ -180,7 +180,10 @@ fun ArenaLiveRoomScreen(
         }
     }
 
-    Scaffold(containerColor = Color.Transparent) { pad ->
+    Scaffold(
+        containerColor = Color.Transparent,
+        contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0)
+    ) { pad ->
         FocentraBackdrop {
             Box(modifier = Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.TopCenter) {
                 Column(modifier = Modifier.fillMaxSize().widthIn(max = 600.dp)) {

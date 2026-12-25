@@ -8,6 +8,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -97,7 +99,12 @@ fun ArenaMessagesTab(
             placeholder = "Friend name or message",
             modifier = Modifier.testTag("arena_messages_search")
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             FocentraChip(label = "All", selected = filter == "ALL", onClick = { filter = "ALL" })
             FocentraChip(label = "Unread", selected = filter == "UNREAD", onClick = { filter = "UNREAD" })
             FocentraChip(label = "Archived", selected = filter == "ARCHIVED", onClick = { filter = "ARCHIVED" })
@@ -180,6 +187,7 @@ fun ArenaMessagesTab(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ArenaChatScreen(
     currentUserId: String,
@@ -188,6 +196,7 @@ fun ArenaChatScreen(
     isMuted: Boolean,
     isArchived: Boolean,
     clearedAfterMillis: Long,
+    isStillFriend: Boolean = true,
     onBack: () -> Unit,
     onSendMessage: (String, String, () -> Unit) -> Unit,
     onReact: (ArenaMessageDoc, SocialReaction) -> Unit,
@@ -234,9 +243,15 @@ fun ArenaChatScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text(otherName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    if (isBlocked) "Messaging paused" else "Study Friend • Text only",
+                    when {
+                        isBlocked -> "Messaging paused"
+                        !isStillFriend -> "Not connected"
+                        else -> "Study Friend • Text only"
+                    },
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (isBlocked) ext.danger else ext.textMuted
+                    color = if (isBlocked || !isStillFriend) ext.danger else ext.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Box {
@@ -274,7 +289,7 @@ fun ArenaChatScreen(
         }
 
         // Conversation starters
-        if (!isBlocked) {
+        if (!isBlocked && isStillFriend) {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -349,23 +364,30 @@ fun ArenaChatScreen(
                             }
                         }
                         // Positive reaction bar
-                        Row(
-                            modifier = Modifier.padding(top = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        FlowRow(
+                            modifier = Modifier.padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             SocialReaction.entries.forEach { rx ->
                                 val count = msg.reactions.values.count { it == rx.key }
                                 val mine = msg.reactions[currentUserId] == rx.key
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(RoundedCornerShape(12.dp))
                                         .background(if (mine) MaterialTheme.colorScheme.primaryContainer else ext.bgTop)
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (mine) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else ext.cardBorder.copy(alpha = 0.7f),
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
                                         .clickable { onReact(msg, rx) }
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
                                 ) {
                                     Text(
                                         if (count > 0) "${rx.emoji} $count" else rx.emoji,
-                                        style = MaterialTheme.typography.labelSmall
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1
                                     )
                                 }
                             }
@@ -376,16 +398,20 @@ fun ArenaChatScreen(
         }
 
         // Composer
-        if (isBlocked) {
+        if (isBlocked || !isStillFriend) {
             StatusPill(
-                text = if (blockedByMe) "You blocked this conversation." else "Messaging is paused.",
+                text = when {
+                    blockedByMe -> "You blocked this conversation."
+                    isBlocked -> "Messaging is paused."
+                    else -> "Messaging is only available between accepted friends."
+                },
                 color = ext.danger
             )
         } else {
             if (safetyError != null) {
                 Text(safetyError!!, style = MaterialTheme.typography.labelSmall, color = ext.danger)
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FocentraTextField(
                     value = draft,
                     onValueChange = { if (it.length <= ArenaSocialConstants.MAX_MESSAGE_LENGTH) { draft = it; safetyError = null } },
@@ -403,6 +429,7 @@ fun ArenaChatScreen(
                         }
                     },
                     modifier = Modifier
+                        .padding(bottom = 4.dp)
                         .size(48.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primary)

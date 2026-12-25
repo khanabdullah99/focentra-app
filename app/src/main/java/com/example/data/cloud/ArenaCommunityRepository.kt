@@ -309,7 +309,15 @@ class ArenaCommunityRepository(
             } else {
                 group.memberUids
             }
-            val names = group.memberNames.toMutableMap().apply { if (approve && !containsKey(targetUid)) put(targetUid, "Student") }
+            val resolvedName = if (approve && !group.memberNames.containsKey(targetUid)) {
+                runCatching {
+                    db.collection("arena_profiles").document(targetUid).get().await()
+                        .getString("displayName")?.take(28)?.ifBlank { null }
+                }.getOrNull() ?: "Student"
+            } else null
+            val names = group.memberNames.toMutableMap().apply {
+                if (approve && resolvedName != null) put(targetUid, resolvedName)
+            }
             val scores = group.memberScores.toMutableMap().apply { if (approve && !containsKey(targetUid)) put(targetUid, 0L) }
             db.collection("arena_groups").document(group.id).update(
                 mapOf(
@@ -501,11 +509,13 @@ class ArenaCommunityRepository(
             val uid = requireUid()
             val bounded = myProgressValue.coerceIn(0, challenge.targetValue.toInt()).toLong()
             val progress = challenge.participantProgress.toMutableMap().apply { put(uid, bounded) }
-            val isCompletedNow = bounded >= challenge.targetValue || System.currentTimeMillis() > challenge.endAtMillis
+            val allParticipantsComplete = challenge.participantUids.isNotEmpty() &&
+                challenge.participantUids.all { (progress[it] ?: 0L) >= challenge.targetValue }
+            val isExpired = challenge.endAtMillis > 0L && System.currentTimeMillis() > challenge.endAtMillis
             db.collection("arena_challenges").document(challenge.id).update(
                 mapOf(
                     "participantProgress" to progress,
-                    "status" to if (isCompletedNow && challenge.participantUids.size == 1) "COMPLETED" else challenge.status,
+                    "status" to if (allParticipantsComplete || isExpired) "COMPLETED" else challenge.status,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()

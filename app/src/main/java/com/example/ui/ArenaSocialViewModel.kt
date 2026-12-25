@@ -17,6 +17,7 @@ import com.example.data.cloud.ArenaProfileDoc
 import com.example.data.cloud.ArenaReportDoc
 import com.example.data.cloud.ArenaSocialRepository
 import com.example.data.cloud.ArenaUsernamePreview
+import com.example.data.cloud.FriendRequestOutcome
 import com.example.data.cloud.friendlyFirestoreMessage
 import com.example.data.local.FocusSessionEntity
 import com.example.domain.ArenaReportReason
@@ -117,6 +118,12 @@ class ArenaSocialViewModel(
     private val _searchResult = MutableStateFlow<ArenaUsernamePreview?>(null)
     val searchResult: StateFlow<ArenaUsernamePreview?> = _searchResult.asStateFlow()
 
+    private val _hasSearched = MutableStateFlow(false)
+    val hasSearched: StateFlow<Boolean> = _hasSearched.asStateFlow()
+
+    private val _busyFriendActionUids = MutableStateFlow<Set<String>>(emptySet())
+    val busyFriendActionUids: StateFlow<Set<String>> = _busyFriendActionUids.asStateFlow()
+
     private val _viewedProfile = MutableStateFlow<ArenaProfileDoc?>(null)
     val viewedProfile: StateFlow<ArenaProfileDoc?> = _viewedProfile.asStateFlow()
 
@@ -194,6 +201,8 @@ class ArenaSocialViewModel(
     private var activeMessagesJob: Job? = null
     private var activeGroupMessagesJob: Job? = null
     private var moderatorReportsJob: Job? = null
+    private var hasAttemptedAutoSync: Boolean = false
+    private var hasShownPermissionNotice: Boolean = false
 
     init {
         startCoreListeners()
@@ -239,10 +248,22 @@ class ArenaSocialViewModel(
         else -> true
     }
 
+    private fun reportListenerError(err: Throwable) {
+        val msg = err.message.orEmpty()
+        if (msg.contains("PERMISSION_DENIED", ignoreCase = true)) {
+            if (!hasShownPermissionNotice) {
+                hasShownPermissionNotice = true
+                _statusBanner.value = "Social sync needs updated Firestore rules on this Firebase project. Live local study features remain available."
+            }
+        } else {
+            _statusBanner.value = friendlyFirestoreMessage(err)
+        }
+    }
+
     private fun startCoreListeners() {
         viewModelScope.launch {
             socialRepo.observeMyProfile(currentUserId)
-                .catch { e -> extractError(e)?.let { _statusBanner.value = friendlyFirestoreMessage(it) } ?: throw e }
+                .catch { e -> extractError(e)?.let { reportListenerError(it) } ?: throw e }
                 .collect { _myProfile.value = it }
         }
         viewModelScope.launch {
@@ -320,12 +341,21 @@ class ArenaSocialViewModel(
     }
 
     fun clearBanner() { _statusBanner.value = null }
-    fun clearSearchResult() { _searchResult.value = null }
+    fun clearSearchResult() {
+        _searchResult.value = null
+        _hasSearched.value = false
+    }
     fun clearViewedProfile() { _viewedProfile.value = null }
 
     fun acceptCommunityRules() {
+        val now = System.currentTimeMillis()
         prefs.edit().putBoolean("rules_accepted", true).apply()
         _rulesAccepted.value = true
+        if (_myProfile.value != null) {
+            viewModelScope.launch {
+                socialRepo.syncRulesAccepted(now)
+            }
+        }
     }
 
     fun recordRoomJoined() {
@@ -389,38 +419,55 @@ class ArenaSocialViewModel(
         weeklyFocusMinutes: Int,
         goalsCompleted: Int,
         unlockedAchievementCount: Int,
-        sessions: List<FocusSessionEntity>
+        sessions: List<FocusSessionEntity>,
+        avatarId: String = "",
+        preferredUsername: String = "",
+        bio: String = "",
+        visibility: String = "FRIENDS",
+        interests: List<String> = emptyList(),
+        subjects: List<String> = emptyList(),
+        pinnedBadges: List<String> = emptyList(),
+        shareStreak: Boolean = true,
+        shareActivity: Boolean = true,
+        shareInRankings: Boolean = true
     ) {
+        if (hasAttemptedAutoSync) return
         val existing = _myProfile.value
         val activeCsv = ArenaSocialEngine.buildActiveDaysCsv(sessions)
         if (existing == null) {
-            val defaultUsername = ArenaSocialEngine.defaultUsernameFrom(displayName, currentUserId)
+            hasAttemptedAutoSync = true
+            val validPrefUsername = preferredUsername.takeIf { ArenaSocialEngine.validateUsername(it).isValid }
+            val defaultUsername = validPrefUsername ?: ArenaSocialEngine.defaultUsernameFrom(displayName, currentUserId)
+            val defaultAvatar = avatarId.takeIf { id -> ArenaSocialConstants.AVATARS.any { it.id == id } }
+                ?: ArenaSocialConstants.AVATARS[(currentUserId.hashCode() and 0x7FFFFFFF) % ArenaSocialConstants.AVATARS.size].id
             viewModelScope.launch {
-                socialRepo.upsertProfile(
-                    existing = null,
-                    username = defaultUsername,
-                    displayName = displayName,
-                    avatarId = ArenaSocialConstants.AVATARS[(currentUserId.hashCode() and 0x7FFFFFFF) % ArenaSocialConstants.AVATARS.size].id,
-                    bio = "",
-                    friendCode = friendCode,
-                    interests = emptyList(),
-                    subjects = emptyList(),
-                    pinnedBadges = emptyList(),
-                    visibility = "FRIENDS",
-                    shareStreak = true,
-                    shareActivity = true,
-                    shareInRankings = true,
-                    currentStreak = currentStreak,
-                    highestStreak = highestStreak,
-                    totalFocusMinutes = totalFocusMinutes,
-                    completedSessions = completedSessions,
-                    weeklyFocusMinutes = weeklyFocusMinutes,
-                    goalsCompleted = goalsCompleted,
-                    unlockedAchievementCount = unlockedAchievementCount,
-                    activeDaysCsv = activeCsv,
-                    friendCount = _friendships.value.size,
-                    rulesAcceptedAtMillis = if (_rulesAccepted.value) System.currentTimeMillis() else 0L
-                )
+                runCatching {
+                    socialRepo.upsertProfile(
+                        existing = null,
+                        username = defaultUsername,
+                        displayName = displayName,
+                        avatarId = defaultAvatar,
+                        bio = bio,
+                        friendCode = friendCode,
+                        interests = interests,
+                        subjects = subjects,
+                        pinnedBadges = pinnedBadges,
+                        visibility = visibility,
+                        shareStreak = shareStreak,
+                        shareActivity = shareActivity,
+                        shareInRankings = shareInRankings,
+                        currentStreak = currentStreak,
+                        highestStreak = highestStreak,
+                        totalFocusMinutes = totalFocusMinutes,
+                        completedSessions = completedSessions,
+                        weeklyFocusMinutes = weeklyFocusMinutes,
+                        goalsCompleted = goalsCompleted,
+                        unlockedAchievementCount = unlockedAchievementCount,
+                        activeDaysCsv = activeCsv,
+                        friendCount = _friendships.value.size,
+                        rulesAcceptedAtMillis = if (_rulesAccepted.value) System.currentTimeMillis() else 0L
+                    )
+                }
             }
         }
     }
@@ -475,21 +522,28 @@ class ArenaSocialViewModel(
     }
 
     fun searchStudent(query: String) = viewModelScope.launch {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) {
+            clearSearchResult()
+            return@launch
+        }
         _isBusy.value = true
         _searchResult.value = null
-        val trimmed = query.trim()
+        _hasSearched.value = false
         val result = if (trimmed.length == 6 && trimmed.all { it.isLetterOrDigit() } && !trimmed.contains("_")) {
             socialRepo.lookupByFriendCode(trimmed)
         } else {
             socialRepo.lookupByUsername(trimmed.removePrefix("@"))
         }
         _isBusy.value = false
+        _hasSearched.value = true
         result.fold(
-            onSuccess = {
-                _searchResult.value = it
-                if (it == null) _statusBanner.value = "No discoverable student found for \"$trimmed\"."
-            },
-            onFailure = { _statusBanner.value = friendlyFirestoreMessage(it) }
+            onSuccess = { _searchResult.value = it },
+            onFailure = {
+                _hasSearched.value = false
+                _statusBanner.value = it.message?.takeIf { m -> m.isNotBlank() && m.length < 100 }
+                    ?: "Connection failed. Try again."
+            }
         )
     }
 
@@ -509,13 +563,76 @@ class ArenaSocialViewModel(
         targetUsername: String,
         targetAvatarId: String,
         targetCode: String,
-        blockedUids: Set<String>
-    ) = launchAction("Friend request sent.") {
-        val profile = _myProfile.value ?: throw IllegalStateException("Set up your Arena profile first.")
-        socialRepo.sendFriendRequest(profile, targetUid, targetName, targetUsername, targetAvatarId, targetCode, blockedUids).getOrThrow()
+        blockedUids: Set<String>,
+        fallbackDisplayName: String = "Student",
+        fallbackAvatarId: String = "leaf_emerald",
+        fallbackFriendCode: String = ""
+    ) {
+        if (targetUid in _busyFriendActionUids.value) return
+        _busyFriendActionUids.value = _busyFriendActionUids.value + targetUid
+        viewModelScope.launch {
+            try {
+                val activeProfile = _myProfile.value ?: run {
+                    val autoUsername = ArenaSocialEngine.defaultUsernameFrom(fallbackDisplayName, currentUserId)
+                    socialRepo.upsertProfile(
+                        existing = null,
+                        username = autoUsername,
+                        displayName = fallbackDisplayName,
+                        avatarId = fallbackAvatarId,
+                        bio = "",
+                        friendCode = fallbackFriendCode,
+                        interests = emptyList(),
+                        subjects = emptyList(),
+                        pinnedBadges = emptyList(),
+                        visibility = "FRIENDS",
+                        shareStreak = true,
+                        shareActivity = true,
+                        shareInRankings = true,
+                        currentStreak = 0,
+                        highestStreak = 0,
+                        totalFocusMinutes = 0,
+                        completedSessions = 0,
+                        weeklyFocusMinutes = 0,
+                        goalsCompleted = 0,
+                        unlockedAchievementCount = 0,
+                        activeDaysCsv = "",
+                        friendCount = _friendships.value.size,
+                        rulesAcceptedAtMillis = System.currentTimeMillis()
+                    ).getOrThrow()
+                    ArenaProfileDoc(
+                        id = currentUserId,
+                        userId = currentUserId,
+                        username = autoUsername,
+                        displayName = fallbackDisplayName,
+                        avatarId = fallbackAvatarId,
+                        friendCode = fallbackFriendCode
+                    )
+                }
+                val outcome = socialRepo.sendFriendRequest(
+                    myProfile = activeProfile,
+                    targetUid = targetUid,
+                    targetName = targetName,
+                    targetUsername = targetUsername,
+                    targetAvatarId = targetAvatarId,
+                    targetCode = targetCode,
+                    blockedUids = blockedUids
+                ).getOrThrow()
+                _statusBanner.value = when (outcome) {
+                    FriendRequestOutcome.ACCEPTED_MUTUAL -> "Friend request accepted."
+                    FriendRequestOutcome.SENT -> "Request sent."
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _statusBanner.value = e.message?.takeIf { it.isNotBlank() && it.length < 140 }
+                    ?: "Connection failed. Try again."
+            } finally {
+                _busyFriendActionUids.value = _busyFriendActionUids.value - targetUid
+            }
+        }
     }
 
-    fun acceptFriendRequest(req: ArenaFriendRequestDoc) = launchAction("You are now study friends!") {
+    fun acceptFriendRequest(req: ArenaFriendRequestDoc) = launchAction("Friend request accepted.") {
         socialRepo.acceptFriendRequest(req).getOrThrow()
     }
 
@@ -578,6 +695,26 @@ class ArenaSocialViewModel(
         launchAction(if (block) "Conversation blocked." else "Conversation unblocked.") {
             socialRepo.setConversationBlocked(conversation, block).getOrThrow()
         }
+
+    fun blockUserAndCleanup(targetUid: String) = viewModelScope.launch {
+        val matchingConv = _conversations.value.firstOrNull { targetUid in it.participantIds }
+        if (matchingConv != null && currentUserId !in matchingConv.blockedBy) {
+            socialRepo.setConversationBlocked(matchingConv, true)
+        }
+        val matchingFriend = _friendships.value.firstOrNull { targetUid in it.userIds }
+        if (matchingFriend != null) {
+            socialRepo.removeFriend(matchingFriend.id)
+        }
+    }
+
+    fun deleteMySocialProfile() = launchAction("Arena profile deleted. Your local study data is safe.") {
+        val uname = _myProfile.value?.username
+        val code = _myProfile.value?.friendCode
+        socialRepo.deleteMySocialProfile(uname, code).getOrThrow()
+        _myProfile.value = null
+        prefs.edit().putBoolean("rules_accepted", false).apply()
+        _rulesAccepted.value = false
+    }
 
     // --- Group Actions ---
 

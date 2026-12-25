@@ -56,6 +56,24 @@ enum class ProfileVisibility(val key: String, val label: String, val description
     }
 }
 
+enum class RelationshipStatus {
+    SELF,
+    BLOCKED,
+    FRIENDS,
+    REQUEST_SENT,
+    INCOMING_REQUEST,
+    NOT_FRIENDS
+}
+
+enum class FriendRequestAction {
+    CREATE_NEW,
+    AUTO_ACCEPT_INCOMING,
+    ALREADY_PENDING_OUTGOING,
+    RESEND_EXISTING,
+    COOLDOWN_REJECTED,
+    COOLDOWN_CANCELLED
+}
+
 enum class SocialReaction(val key: String, val label: String, val emoji: String) {
     LIKE("LIKE", "Like", "\uD83D\uDC4D"),
     CELEBRATE("CELEBRATE", "Celebrate", "\uD83C\uDF89"),
@@ -252,6 +270,51 @@ object ArenaSocialEngine {
     fun deterministicPairId(uidA: String, uidB: String): String {
         val pair = listOf(uidA.trim(), uidB.trim()).sorted()
         return "${pair[0]}_${pair[1]}"
+    }
+
+    fun resolveRelationshipStatus(
+        currentUserId: String,
+        targetUserId: String,
+        friendUids: Set<String>,
+        outgoingRequestUids: Set<String>,
+        incomingRequestUids: Set<String>,
+        blockedUids: Set<String>
+    ): RelationshipStatus = when {
+        targetUserId.isBlank() || targetUserId == currentUserId -> RelationshipStatus.SELF
+        targetUserId in blockedUids -> RelationshipStatus.BLOCKED
+        targetUserId in friendUids -> RelationshipStatus.FRIENDS
+        targetUserId in incomingRequestUids -> RelationshipStatus.INCOMING_REQUEST
+        targetUserId in outgoingRequestUids -> RelationshipStatus.REQUEST_SENT
+        else -> RelationshipStatus.NOT_FRIENDS
+    }
+
+    fun resolveFriendRequestAction(
+        currentUserId: String,
+        existingStatus: String?,
+        existingSenderUid: String?,
+        existingReceiverUid: String?,
+        updatedAtMillis: Long,
+        nowMillis: Long = System.currentTimeMillis()
+    ): FriendRequestAction {
+        if (existingStatus.isNullOrBlank()) return FriendRequestAction.CREATE_NEW
+        if (existingStatus == "PENDING") {
+            return if (existingReceiverUid == currentUserId) {
+                FriendRequestAction.AUTO_ACCEPT_INCOMING
+            } else {
+                FriendRequestAction.ALREADY_PENDING_OUTGOING
+            }
+        }
+        if (existingStatus == "REJECTED" && updatedAtMillis > 0L && (nowMillis - updatedAtMillis) < 3_600_000L) {
+            return FriendRequestAction.COOLDOWN_REJECTED
+        }
+        if (existingStatus == "CANCELLED" && updatedAtMillis > 0L && (nowMillis - updatedAtMillis) < 60_000L) {
+            return FriendRequestAction.COOLDOWN_CANCELLED
+        }
+        return if (existingSenderUid == currentUserId) {
+            FriendRequestAction.RESEND_EXISTING
+        } else {
+            FriendRequestAction.CREATE_NEW
+        }
     }
 
     fun validateUsername(raw: String): UsernameValidationResult {

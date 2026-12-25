@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.widget.Toast
@@ -9,6 +12,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -31,21 +37,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.QueryStats
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,13 +69,20 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.cloud.ArenaCloudRepository
+import com.example.data.cloud.ArenaProfileDoc
+import com.example.data.cloud.ArenaSocialRepository
+import com.example.domain.ArenaSocialEngine
+import com.example.domain.ProfileVisibility
+import com.example.domain.StudyArenaEngine
 import com.example.services.PermissionHelper
 import com.example.ui.FocentraViewModel
 import com.example.ui.auth.signOutFromArena
+import com.example.ui.components.ArenaAvatarArt
 import com.example.ui.components.FocentraBackdrop
 import com.example.ui.components.FocentraCard
 import com.example.ui.components.FocentraChip
@@ -75,7 +93,9 @@ import com.example.ui.components.FocentraSecondaryButton
 import com.example.ui.components.FocentraSwitch
 import com.example.ui.components.FocentraTextField
 import com.example.ui.components.FocentraTopBar
+import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
+import com.example.ui.components.StudyActivityHeatmapCard
 import com.example.ui.navigation.FocentraRoutes
 import com.example.ui.theme.FocentraThemeTokens
 import com.example.ui.theme.MonoFontFamily
@@ -94,15 +114,80 @@ fun ProfileSettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs by vm.preferences.collectAsStateWithLifecycle()
+    val sessions by vm.focusSessions.collectAsStateWithLifecycle()
+    val achievements by vm.achievements.collectAsStateWithLifecycle()
     val exported by vm.exportedJson.collectAsStateWithLifecycle()
-    var nicknameInput by remember(prefs.nickname) { mutableStateOf(prefs.nickname) }
-    var nicknameSavedMessage by remember { mutableStateOf<String?>(null) }
+    var showEditProfileDialog by remember { mutableStateOf(false) }
     var showWipeConfirm by remember { mutableStateOf(false) }
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
     var showDeleteCloudConfirm by remember { mutableStateOf(false) }
     var cloudActionBusy by remember { mutableStateOf(false) }
     var cloudUser by remember { mutableStateOf(runCatching { Firebase.auth.currentUser }.getOrNull()) }
+    var remoteProfile by remember { mutableStateOf<ArenaProfileDoc?>(null) }
     val ext = FocentraThemeTokens.colors
+
+    val verifiedStats = remember(sessions, prefs.dailyGoalMinutes, prefs.weeklyGoalMinutes, prefs.restDaysMask) {
+        StudyArenaEngine.computeVerifiedStats(
+            sessions = sessions,
+            dailyGoalMinutes = prefs.dailyGoalMinutes,
+            weeklyGoalMinutes = prefs.weeklyGoalMinutes,
+            restDaysMask = prefs.restDaysMask
+        )
+    }
+    val completedSessionsCount = remember(sessions) { sessions.count { it.completed && it.actualDurationSeconds >= 60 } }
+    val totalFocusMins = remember(sessions) { sessions.sumOf { it.actualDurationSeconds } / 60 }
+    val unlockedAchievements = remember(achievements) { achievements.filter { it.unlockedAtMillis != null } }
+    val bestStreak = remember(verifiedStats.streakDays, prefs.highestStreakRecorded, remoteProfile?.highestStreak) {
+        maxOf(verifiedStats.streakDays, prefs.highestStreakRecorded, (remoteProfile?.highestStreak ?: 0L).toInt())
+    }
+    val heatmapDays = remember(sessions) { ArenaSocialEngine.buildStudyActivityHeatmap(sessions, days = 84) }
+    val activeDaysCount = remember(heatmapDays) { heatmapDays.count { it.minutes > 0 } }
+    val consistencyPct = remember(activeDaysCount) { ((activeDaysCount * 100) / 84).coerceIn(0, 100) }
+    val localInterests = remember(prefs.interestsCsv) { prefs.interestsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() } }
+    val localSubjects = remember(prefs.subjectsCsv) { prefs.subjectsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() } }
+    val localPinnedBadges = remember(prefs.pinnedBadgesCsv) { prefs.pinnedBadgesCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() } }
+    val effectiveFriendCode = remember(prefs.friendCode, remoteProfile?.friendCode) {
+        prefs.friendCode.takeIf { StudyArenaEngine.isValidCode(it) }
+            ?: remoteProfile?.friendCode?.takeIf { StudyArenaEngine.isValidCode(it) }
+            ?: StudyArenaEngine.generateShareCode()
+    }
+
+    LaunchedEffect(prefs.friendCode) {
+        if (!StudyArenaEngine.isValidCode(prefs.friendCode)) {
+            vm.updatePreferences { it.copy(friendCode = effectiveFriendCode) }
+        }
+    }
+
+    LaunchedEffect(verifiedStats.streakDays, prefs.highestStreakRecorded) {
+        if (verifiedStats.streakDays > prefs.highestStreakRecorded) {
+            vm.updatePreferences { it.copy(highestStreakRecorded = verifiedStats.streakDays) }
+        }
+    }
+
+    LaunchedEffect(cloudUser?.uid) {
+        val uid = cloudUser?.uid ?: return@LaunchedEffect
+        val fetched = runCatching { ArenaSocialRepository(context).getProfile(uid).getOrNull() }.getOrNull()
+        if (fetched != null) {
+            remoteProfile = fetched
+            vm.updatePreferences { cur ->
+                cur.copy(
+                    nickname = fetched.displayName.ifBlank { cur.nickname },
+                    avatarId = fetched.avatarId.ifBlank { cur.avatarId },
+                    username = fetched.username.ifBlank { cur.username },
+                    bio = fetched.bio.ifBlank { cur.bio },
+                    interestsCsv = if (fetched.interests.isNotEmpty()) fetched.interests.joinToString(",") else cur.interestsCsv,
+                    subjectsCsv = if (fetched.subjects.isNotEmpty()) fetched.subjects.joinToString(",") else cur.subjectsCsv,
+                    pinnedBadgesCsv = if (fetched.pinnedBadges.isNotEmpty()) fetched.pinnedBadges.joinToString(",") else cur.pinnedBadgesCsv,
+                    profileVisibility = fetched.visibility.ifBlank { cur.profileVisibility },
+                    shareStreak = fetched.shareStreak,
+                    shareActivity = fetched.shareActivity,
+                    shareInRankings = fetched.shareInRankings,
+                    friendCode = fetched.friendCode.takeIf { StudyArenaEngine.isValidCode(it) } ?: cur.friendCode,
+                    highestStreakRecorded = maxOf(cur.highestStreakRecorded, fetched.highestStreak.toInt())
+                )
+            }
+        }
+    }
 
     val saveJsonLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -236,20 +321,31 @@ fun ProfileSettingsScreen(
                     onClick = {
                         cloudActionBusy = true
                         scope.launch {
-                            val result = runCatching {
+                            val socialDelete = runCatching {
+                                ArenaSocialRepository(context).deleteMySocialProfile(prefs.username, effectiveFriendCode)
+                            }.getOrElse { Result.failure(it) }
+                            val cloudDelete = runCatching {
                                 ArenaCloudRepository(context).deleteMyCloudProfile()
                             }.getOrElse { Result.failure(it) }
-                            val cm = CredentialManager.create(context)
-                            signOutFromArena(cm, scope) {
+                            val cm = runCatching { CredentialManager.create(context) }.getOrNull()
+                            val finishSignOut: () -> Unit = {
                                 cloudUser = null
+                                remoteProfile = null
                                 cloudActionBusy = false
                                 showDeleteCloudConfirm = false
-                                val msg = if (result.isSuccess) {
+                                val ok = socialDelete.isSuccess || cloudDelete.isSuccess
+                                val msg = if (ok) {
                                     "Arena profile deleted and signed out"
                                 } else {
                                     "Signed out. Cloud profile removal could not finish while offline."
                                 }
                                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            }
+                            if (cm != null) {
+                                signOutFromArena(cm, scope, finishSignOut)
+                            } else {
+                                runCatching { Firebase.auth.signOut() }
+                                finishSignOut()
                             }
                         }
                     }
@@ -267,6 +363,89 @@ fun ProfileSettingsScreen(
         }
     }
 
+    if (showEditProfileDialog) {
+        EditProfileDialog(
+            profile = remoteProfile,
+            fallbackName = prefs.nickname,
+            availableBadges = unlockedAchievements.map { it.title },
+            initialUsername = prefs.username,
+            initialAvatarId = prefs.avatarId,
+            initialBio = prefs.bio,
+            initialInterests = localInterests,
+            initialSubjects = localSubjects,
+            initialPinned = localPinnedBadges,
+            initialVisibility = prefs.profileVisibility,
+            initialShareStreak = prefs.shareStreak,
+            initialShareActivity = prefs.shareActivity,
+            initialShareInRankings = prefs.shareInRankings,
+            onSave = { u, n, av, bio, interests, subjects, pinned, vis, sStreak, sAct, sRank ->
+                showEditProfileDialog = false
+                val cleanName = n.trim().ifBlank { prefs.nickname }
+                vm.updatePreferences {
+                    it.copy(
+                        nickname = cleanName,
+                        username = u,
+                        avatarId = av,
+                        bio = bio,
+                        interestsCsv = interests.joinToString(","),
+                        subjectsCsv = subjects.joinToString(","),
+                        pinnedBadgesCsv = pinned.joinToString(","),
+                        profileVisibility = vis,
+                        shareStreak = sStreak,
+                        shareActivity = sAct,
+                        shareInRankings = sRank,
+                        friendCode = effectiveFriendCode
+                    )
+                }
+                if (cloudUser != null) {
+                    scope.launch {
+                        val repo = ArenaSocialRepository(context)
+                        val syncRes = repo.upsertProfile(
+                            existing = remoteProfile,
+                            username = u,
+                            displayName = cleanName,
+                            avatarId = av,
+                            bio = bio,
+                            friendCode = effectiveFriendCode,
+                            interests = interests,
+                            subjects = subjects,
+                            pinnedBadges = pinned,
+                            visibility = vis,
+                            shareStreak = sStreak,
+                            shareActivity = sAct,
+                            shareInRankings = sRank,
+                            currentStreak = verifiedStats.streakDays,
+                            highestStreak = bestStreak,
+                            totalFocusMinutes = totalFocusMins,
+                            completedSessions = completedSessionsCount,
+                            weeklyFocusMinutes = verifiedStats.weeklyMinutes,
+                            goalsCompleted = verifiedStats.goalsCompleted,
+                            unlockedAchievementCount = unlockedAchievements.size,
+                            activeDaysCsv = ArenaSocialEngine.buildActiveDaysCsv(sessions),
+                            friendCount = (remoteProfile?.friendCount ?: 0L).toInt(),
+                            rulesAcceptedAtMillis = remoteProfile?.rulesAcceptedAtMillis ?: 0L
+                        )
+                        if (syncRes.isSuccess) {
+                            cloudUser?.uid?.let { uid ->
+                                remoteProfile = repo.getProfile(uid).getOrNull() ?: remoteProfile
+                            }
+                            Toast.makeText(context, "Profile updated & synced", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(
+                                context,
+                                syncRes.exceptionOrNull()?.message ?: "Saved locally. Cloud sync failed.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                } else {
+                    Toast.makeText(context, "Profile updated", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDismiss = { showEditProfileDialog = false }
+        )
+    }
+
     FocentraBackdrop {
         Box(
             modifier = Modifier.fillMaxSize().navigationBarsPadding(),
@@ -280,69 +459,164 @@ fun ProfileSettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {
-                        FocentraCard(elevated = true) {
+                        val visibilityEnum = ProfileVisibility.fromKey(prefs.profileVisibility)
+                        FocentraCard(elevated = true, highlightedBorder = cloudUser != null) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(50.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primaryContainer)
-                                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
+                                ArenaAvatarArt(
+                                    avatarId = prefs.avatarId,
+                                    size = 58.dp,
+                                    ringSelected = true
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = prefs.nickname.take(1).uppercase().ifBlank { "F" },
+                                        prefs.nickname,
                                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.primary
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (prefs.username.isNotBlank()) {
+                                        Text(
+                                            "@${prefs.username}",
+                                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Text(
+                                        "${prefs.classOrGrade} • ${prefs.boardOrCurriculum}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(prefs.nickname, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
-                                    Text("${prefs.classOrGrade} • ${prefs.boardOrCurriculum}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                if (cloudUser != null) {
-                                    StatusPill(text = "Connected")
-                                }
                             }
-                            Spacer(modifier = Modifier.height(14.dp))
-                            HorizontalDivider(color = ext.divider)
-                            Spacer(modifier = Modifier.height(12.dp))
-                            FocentraTextField(
-                                value = nicknameInput,
-                                onValueChange = {
-                                    nicknameInput = it
-                                    nicknameSavedMessage = null
-                                },
-                                label = "Display Nickname",
-                                modifier = Modifier.testTag("settings_nickname_input")
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Button(
-                                onClick = {
-                                    val clean = nicknameInput.trim()
-                                    if (clean.isBlank()) {
-                                        nicknameSavedMessage = "Enter a valid nickname."
-                                    } else {
-                                        vm.updatePreferences { it.copy(nickname = clean) }
-                                        nicknameSavedMessage = "Saved as $clean"
-                                    }
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_save_nickname_button")
-                            ) { Text("Save Nickname") }
-                            nicknameSavedMessage?.let { msg ->
-                                Spacer(modifier = Modifier.height(6.dp))
+                            if (prefs.bio.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(10.dp))
                                 Text(
-                                    msg,
+                                    prefs.bio,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (msg.startsWith("Saved")) MaterialTheme.colorScheme.primary else ext.danger
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                StatusPill(text = visibilityEnum.label)
+                                StatusPill(
+                                    text = if (cloudUser != null) "Arena Synced" else "Local Only",
+                                    color = if (cloudUser != null) MaterialTheme.colorScheme.primary else ext.textMuted
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(ext.bgTop)
+                                        .border(1.dp, ext.cardBorder, RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            cm?.setPrimaryClip(ClipData.newPlainText("Focentra Friend Code", effectiveFriendCode))
+                                            Toast.makeText(context, "Copied $effectiveFriendCode", Toast.LENGTH_SHORT).show()
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        "Code: $effectiveFriendCode",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily, fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onBackground
+                                    )
+                                    Icon(
+                                        Icons.Default.ContentCopy,
+                                        contentDescription = "Copy friend code",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Button(
+                                onClick = { showEditProfileDialog = true },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("settings_edit_profile_button")
+                            ) {
+                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Edit Profile")
+                            }
                         }
+                    }
+
+                    // Unified Study Snapshot (8 Metrics)
+                    item {
+                        SectionHeader(title = "Study Snapshot")
+                    }
+                    item {
+                        val focusHrs = totalFocusMins / 60
+                        val focusRemMins = totalFocusMins % 60
+                        val totalFocusLabel = if (focusHrs > 0) "${focusHrs}h ${focusRemMins}m" else "${focusRemMins}m"
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                UnifiedProfileStatTile("Current Streak", "${verifiedStats.streakDays}d", Modifier.weight(1f))
+                                UnifiedProfileStatTile("Best Streak", "${bestStreak}d", Modifier.weight(1f))
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                UnifiedProfileStatTile("Total Focus", totalFocusLabel, Modifier.weight(1f))
+                                UnifiedProfileStatTile("Sessions", "$completedSessionsCount", Modifier.weight(1f))
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                UnifiedProfileStatTile("This Week", "${verifiedStats.weeklyMinutes}m", Modifier.weight(1f))
+                                UnifiedProfileStatTile("Goals Met", "${verifiedStats.goalsCompleted}", Modifier.weight(1f))
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                UnifiedProfileStatTile("Badges", "${unlockedAchievements.size}", Modifier.weight(1f))
+                                UnifiedProfileStatTile("Consistency", "$consistencyPct%", Modifier.weight(1f))
+                            }
+                        }
+                    }
+
+                    // Pinned Achievements
+                    if (localPinnedBadges.isNotEmpty()) {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SectionHeader(title = "Pinned Achievements")
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    localPinnedBadges.take(3).forEach { badge ->
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(ext.amberHighlight.copy(alpha = 0.14f))
+                                                .border(1.dp, ext.amberHighlight.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(Icons.Default.Star, contentDescription = null, tint = ext.amberHighlight, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(badge, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onBackground)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 12-Week Study Activity Heatmap
+                    item {
+                        StudyActivityHeatmapCard(days = heatmapDays)
                     }
 
                     // Appearance
@@ -771,6 +1045,30 @@ fun NotificationsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun UnifiedProfileStatTile(label: String, value: String, modifier: Modifier = Modifier) {
+    val ext = FocentraThemeTokens.colors
+    FocentraCard(modifier = modifier, contentPadding = PaddingValues(12.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = ext.textMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontFamily = MonoFontFamily,
+                fontWeight = FontWeight.Bold
+            ),
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1
+        )
     }
 }
 

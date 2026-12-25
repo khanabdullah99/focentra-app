@@ -23,14 +23,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +62,7 @@ import com.example.data.local.FocusSessionEntity
 import com.example.domain.ArenaSocialConstants
 import com.example.domain.ArenaSocialEngine
 import com.example.domain.ProfileVisibility
+import com.example.domain.RelationshipStatus
 import com.example.domain.SocialAchievementProgress
 import com.example.domain.StudyActivityDay
 import com.example.domain.TimeUtils
@@ -97,11 +105,13 @@ fun ArenaProfileTab(
         interests: List<String>, subjects: List<String>, pinnedBadges: List<String>,
         visibility: String, shareStreak: Boolean, shareActivity: Boolean, shareInRankings: Boolean
     ) -> Unit,
-    onShareMilestone: (String, String) -> Unit
+    onShareMilestone: (String, String) -> Unit,
+    onDeleteProfile: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val ext = FocentraThemeTokens.colors
     var showEditDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
     var selectedBadge by remember { mutableStateOf<SocialAchievementProgress?>(null) }
 
     val heatmapDays = remember(sessions) { ArenaSocialEngine.buildStudyActivityHeatmap(sessions, days = 84) }
@@ -135,13 +145,16 @@ fun ArenaProfileTab(
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
                         color = MaterialTheme.colorScheme.primary
                     )
-                    Spacer(Modifier.height(4.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         StatusPill(
                             text = visibility.label,
                             icon = if (visibility == ProfileVisibility.DISCOVERABLE) Icons.Default.Public else Icons.Default.Lock
                         )
-                        StatusPill(text = "Joined $joinedLabel", color = ext.textMuted)
+                        StatusPill(text = joinedLabel, color = ext.textMuted)
                     }
                 }
                 IconButton(
@@ -191,28 +204,31 @@ fun ArenaProfileTab(
         // 8 Real-Data Stat Cards
         SectionHeader(title = "Study Snapshot")
         val stats = listOf(
-            "Current Streak" to "${currentStreak}d",
-            "Best Streak" to "${highestStreak}d",
-            "Total Focus" to "${totalFocusMinutes / 60}h ${totalFocusMinutes % 60}m",
-            "Sessions" to "$completedSessions",
-            "This Week" to "${weeklyFocusMinutes}m",
-            "Goals Met" to "$goalsCompleted",
-            "Badges" to "$unlockedAchievementCount",
-            "Consistency" to "$consistencyPct% ($activeDaysCount/84d)"
+            Triple("Current Streak", "${currentStreak}d", "Active days"),
+            Triple("Best Streak", "${highestStreak}d", "All-time"),
+            Triple("Total Focus", "${totalFocusMinutes / 60}h ${totalFocusMinutes % 60}m", "Completed"),
+            Triple("Sessions", "$completedSessions", "Logged"),
+            Triple("This Week", "${weeklyFocusMinutes}m", "7-day total"),
+            Triple("Goals Met", "$goalsCompleted", "Daily targets"),
+            Triple("Badges", "$unlockedAchievementCount", "Unlocked"),
+            Triple("Consistency", "$consistencyPct%", "$activeDaysCount/84 days")
         )
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             stats.chunked(2).forEach { pair ->
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    pair.forEach { (label, value) ->
+                    pair.forEach { (label, value, sub) ->
                         FocentraCard(modifier = Modifier.weight(1f)) {
-                            Text(label, style = MaterialTheme.typography.labelSmall, color = ext.textMuted, maxLines = 1)
-                            Spacer(Modifier.height(2.dp))
+                            Text(label, style = MaterialTheme.typography.labelSmall, color = ext.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(3.dp))
                             Text(
                                 value,
                                 style = MaterialTheme.typography.titleLarge.copy(fontFamily = MonoFontFamily, fontWeight = FontWeight.Bold),
                                 color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 1
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
+                            Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f), maxLines = 1)
                         }
                     }
                 }
@@ -267,12 +283,24 @@ fun ArenaProfileTab(
                         SocialBadgeIcon(def = prog.def, unlocked = prog.isUnlocked, size = 44.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text(prog.def.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onBackground)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    prog.def.title,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
                                 Text(
                                     if (prog.isUnlocked) "Unlocked" else "${prog.currentValue}/${prog.def.targetValue}",
                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
-                                    color = if (prog.isUnlocked) MaterialTheme.colorScheme.primary else ext.textMuted
+                                    color = if (prog.isUnlocked) MaterialTheme.colorScheme.primary else ext.textMuted,
+                                    maxLines = 1
                                 )
                             }
                             Text(prog.def.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -285,6 +313,59 @@ fun ArenaProfileTab(
                 }
             }
         }
+
+        if (profile != null && onDeleteProfile != null) {
+            FocentraCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Arena Data",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            "Remove your public profile and username. Local study history stays on this device.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ext.textMuted
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(
+                        onClick = { showDeleteConfirm = true },
+                        modifier = Modifier.testTag("arena_delete_profile_button")
+                    ) {
+                        Text("Delete", color = ext.danger, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDeleteConfirm && onDeleteProfile != null) {
+        FocentraDialog(
+            title = "Delete Arena profile?",
+            onDismiss = { showDeleteConfirm = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDeleteProfile()
+                    }
+                ) {
+                    Text("Delete Profile", color = ext.danger, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        ) {
+            Text(
+                "This removes your Arena profile and frees your @username. Your local focus timer records, planner tasks, and streaks will not be deleted.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 
     if (selectedBadge != null) {
@@ -292,7 +373,11 @@ fun ArenaProfileTab(
         FocentraDialog(
             title = badge.def.title,
             onDismiss = { selectedBadge = null },
-            confirmButton = { FocentraPrimaryButton(text = "Done", onClick = { selectedBadge = null }) }
+            confirmButton = {
+                Button(onClick = { selectedBadge = null }, shape = RoundedCornerShape(12.dp)) {
+                    Text("Done", maxLines = 1)
+                }
+            }
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SocialBadgeIcon(def = badge.def, unlocked = badge.isUnlocked, size = 56.dp)
@@ -327,24 +412,34 @@ fun ArenaProfileTab(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EditProfileDialog(
+fun EditProfileDialog(
     profile: ArenaProfileDoc?,
     fallbackName: String,
     availableBadges: List<String>,
+    initialUsername: String = "",
+    initialAvatarId: String = "leaf_emerald",
+    initialBio: String = "",
+    initialInterests: List<String> = emptyList(),
+    initialSubjects: List<String> = emptyList(),
+    initialPinned: List<String> = emptyList(),
+    initialVisibility: String = "FRIENDS",
+    initialShareStreak: Boolean = true,
+    initialShareActivity: Boolean = true,
+    initialShareInRankings: Boolean = true,
     onSave: (String, String, String, String, List<String>, List<String>, List<String>, String, Boolean, Boolean, Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var username by remember { mutableStateOf(profile?.username.orEmpty()) }
-    var displayName by remember { mutableStateOf(profile?.displayName ?: fallbackName) }
-    var avatarId by remember { mutableStateOf(profile?.avatarId ?: "leaf_emerald") }
-    var bio by remember { mutableStateOf(profile?.bio.orEmpty()) }
-    var interests by remember { mutableStateOf(profile?.interests ?: emptyList()) }
-    var subjects by remember { mutableStateOf(profile?.subjects ?: emptyList()) }
-    var pinned by remember { mutableStateOf(profile?.pinnedBadges ?: emptyList()) }
-    var visibility by remember { mutableStateOf(profile?.visibility ?: "FRIENDS") }
-    var shareStreak by remember { mutableStateOf(profile?.shareStreak ?: true) }
-    var shareActivity by remember { mutableStateOf(profile?.shareActivity ?: true) }
-    var shareInRankings by remember { mutableStateOf(profile?.shareInRankings ?: true) }
+    var username by remember { mutableStateOf(profile?.username?.takeIf { it.isNotBlank() } ?: initialUsername) }
+    var displayName by remember { mutableStateOf(profile?.displayName?.takeIf { it.isNotBlank() } ?: fallbackName) }
+    var avatarId by remember { mutableStateOf(profile?.avatarId?.takeIf { it.isNotBlank() } ?: initialAvatarId) }
+    var bio by remember { mutableStateOf(profile?.bio?.takeIf { it.isNotBlank() } ?: initialBio) }
+    var interests by remember { mutableStateOf(profile?.interests?.takeIf { it.isNotEmpty() } ?: initialInterests) }
+    var subjects by remember { mutableStateOf(profile?.subjects?.takeIf { it.isNotEmpty() } ?: initialSubjects) }
+    var pinned by remember { mutableStateOf(profile?.pinnedBadges?.takeIf { it.isNotEmpty() } ?: initialPinned) }
+    var visibility by remember { mutableStateOf(profile?.visibility?.takeIf { it.isNotBlank() } ?: initialVisibility) }
+    var shareStreak by remember { mutableStateOf(profile?.shareStreak ?: initialShareStreak) }
+    var shareActivity by remember { mutableStateOf(profile?.shareActivity ?: initialShareActivity) }
+    var shareInRankings by remember { mutableStateOf(profile?.shareInRankings ?: initialShareInRankings) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     val daysCooldown = ArenaSocialEngine.daysUntilUsernameChange(profile?.usernameChangedAtMillis ?: 0L)
@@ -353,8 +448,8 @@ private fun EditProfileDialog(
         title = "Edit Arena Profile",
         onDismiss = onDismiss,
         confirmButton = {
-            FocentraPrimaryButton(
-                text = "Save Profile",
+            Button(
+                shape = RoundedCornerShape(12.dp),
                 onClick = {
                     val check = ArenaSocialEngine.validateUsername(username)
                     if (!check.isValid) {
@@ -368,7 +463,9 @@ private fun EditProfileDialog(
                     }
                 },
                 modifier = Modifier.testTag("arena_save_profile_button")
-            )
+            ) {
+                Text("Save Profile", maxLines = 1)
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     ) {
@@ -455,8 +552,15 @@ private fun PrivacySwitch(label: String, checked: Boolean, onChange: (Boolean) -
 @Composable
 fun ViewFriendProfileSheet(
     profile: ArenaProfileDoc,
-    isAlreadyFriend: Boolean,
+    relationshipStatus: RelationshipStatus = RelationshipStatus.NOT_FRIENDS,
     onAddFriend: () -> Unit,
+    onAcceptRequest: (() -> Unit)? = null,
+    onDeclineRequest: (() -> Unit)? = null,
+    onCancelRequest: (() -> Unit)? = null,
+    onMessage: (() -> Unit)? = null,
+    onChallenge: (() -> Unit)? = null,
+    onInviteToRoom: (() -> Unit)? = null,
+    onRemoveFriend: (() -> Unit)? = null,
     onReport: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -470,39 +574,71 @@ fun ViewFriendProfileSheet(
     }
 
     FocentraBottomSheet(title = profile.displayName, onDismiss = onDismiss) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             ArenaAvatarArt(avatarId = profile.avatarId, size = 56.dp, ringSelected = true)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text("@${profile.username}", style = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily), color = MaterialTheme.colorScheme.primary)
+                if (profile.username.isNotBlank()) {
+                    Text(
+                        "@${profile.username}",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 if (profile.bio.isNotBlank()) {
                     Text(profile.bio, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StatusPill(text = "${profile.friendCount} friends", color = ext.textMuted)
+                    if (relationshipStatus == RelationshipStatus.FRIENDS) {
+                        StatusPill(text = "Friends", color = MaterialTheme.colorScheme.primary)
+                    }
+                }
             }
-            IconButton(onClick = onReport) {
-                Icon(Icons.Default.Flag, contentDescription = "Report profile", tint = ext.warning)
+            if (relationshipStatus != RelationshipStatus.SELF) {
+                IconButton(onClick = onReport) {
+                    Icon(Icons.Default.Flag, contentDescription = "Report profile", tint = ext.warning)
+                }
             }
         }
         Spacer(Modifier.height(12.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (profile.shareStreak) {
                 FocentraCard(modifier = Modifier.weight(1f)) {
-                    Text("Streak", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
-                    Text("${profile.currentStreak}d", style = MaterialTheme.typography.titleMedium.copy(fontFamily = MonoFontFamily, fontWeight = FontWeight.Bold))
+                    Text("Streak", style = MaterialTheme.typography.labelSmall, color = ext.textMuted, maxLines = 1)
+                    Text("${profile.currentStreak}d", style = MaterialTheme.typography.titleMedium.copy(fontFamily = MonoFontFamily, fontWeight = FontWeight.Bold), maxLines = 1)
+                    Text("Best ${profile.highestStreak}d", style = MaterialTheme.typography.labelSmall, color = ext.textMuted, maxLines = 1)
+                }
+            }
+            if (profile.shareActivity) {
+                FocentraCard(modifier = Modifier.weight(1f)) {
+                    Text("Focus", style = MaterialTheme.typography.labelSmall, color = ext.textMuted, maxLines = 1)
+                    val hrs = profile.totalFocusMinutes / 60
+                    val mins = profile.totalFocusMinutes % 60
+                    Text(if (hrs > 0) "${hrs}h ${mins}m" else "${mins}m", style = MaterialTheme.typography.titleMedium.copy(fontFamily = MonoFontFamily, fontWeight = FontWeight.Bold), maxLines = 1)
+                    Text("${profile.completedSessions} sess", style = MaterialTheme.typography.labelSmall, color = ext.textMuted, maxLines = 1)
                 }
             }
             FocentraCard(modifier = Modifier.weight(1f)) {
-                Text("Sessions", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
-                Text("${profile.completedSessions}", style = MaterialTheme.typography.titleMedium.copy(fontFamily = MonoFontFamily, fontWeight = FontWeight.Bold))
-            }
-            FocentraCard(modifier = Modifier.weight(1f)) {
-                Text("Badges", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
-                Text("${profile.unlockedAchievementCount}", style = MaterialTheme.typography.titleMedium.copy(fontFamily = MonoFontFamily, fontWeight = FontWeight.Bold))
+                Text("Badges", style = MaterialTheme.typography.labelSmall, color = ext.textMuted, maxLines = 1)
+                Text("${profile.unlockedAchievementCount}", style = MaterialTheme.typography.titleMedium.copy(fontFamily = MonoFontFamily, fontWeight = FontWeight.Bold), maxLines = 1)
+                Text("Unlocked", style = MaterialTheme.typography.labelSmall, color = ext.textMuted, maxLines = 1)
             }
         }
         if (profile.shareActivity && profile.activeDaysCsv.isNotBlank()) {
             Spacer(Modifier.height(10.dp))
             StudyActivityHeatmapCard(title = "Shared Consistency", days = parsedDays)
+        }
+        if (profile.pinnedBadges.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                profile.pinnedBadges.take(3).forEach { badge ->
+                    StatusPill(text = badge, icon = Icons.Default.Star, color = ext.amberHighlight)
+                }
+            }
         }
         if (profile.interests.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
@@ -510,23 +646,104 @@ fun ViewFriendProfileSheet(
                 profile.interests.forEach { StatusPill(text = it) }
             }
         }
-        Spacer(Modifier.height(12.dp))
-        if (!isAlreadyFriend) {
-            FocentraPrimaryButton(
-                text = "Send Friend Request",
-                icon = Icons.Default.PersonAdd,
-                onClick = { onAddFriend(); onDismiss() },
-                modifier = Modifier.fillMaxWidth()
-            )
-        } else {
-            FocentraSecondaryButton(text = "Close", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(14.dp))
+        when (relationshipStatus) {
+            RelationshipStatus.FRIENDS -> {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (onMessage != null) {
+                        Button(
+                            onClick = { onDismiss(); onMessage() },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Message", maxLines = 1)
+                        }
+                    }
+                    if (onChallenge != null) {
+                        Button(
+                            onClick = { onDismiss(); onChallenge() },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.EmojiEvents, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Challenge", maxLines = 1)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (onInviteToRoom != null) {
+                        TextButton(onClick = { onDismiss(); onInviteToRoom() }) {
+                            Icon(Icons.Default.MeetingRoom, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Invite to Room", maxLines = 1)
+                        }
+                    }
+                    if (onRemoveFriend != null) {
+                        TextButton(onClick = { onDismiss(); onRemoveFriend() }) {
+                            Icon(Icons.Default.PersonRemove, contentDescription = null, modifier = Modifier.size(16.dp), tint = ext.danger)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Remove Friend", color = ext.danger, maxLines = 1)
+                        }
+                    }
+                }
+            }
+            RelationshipStatus.INCOMING_REQUEST -> {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { onDismiss(); onAcceptRequest?.invoke() },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Accept", maxLines = 1)
+                    }
+                    TextButton(
+                        onClick = { onDismiss(); onDeclineRequest?.invoke() },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp), tint = ext.danger)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Decline", color = ext.danger, maxLines = 1)
+                    }
+                }
+            }
+            RelationshipStatus.REQUEST_SENT -> {
+                FocentraSecondaryButton(
+                    text = "Cancel Sent Request",
+                    onClick = { onDismiss(); onCancelRequest?.invoke() },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            RelationshipStatus.BLOCKED -> {
+                StatusPill(text = "Blocked", color = ext.danger)
+            }
+            RelationshipStatus.SELF -> {
+                FocentraSecondaryButton(text = "Close", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
+            }
+            RelationshipStatus.NOT_FRIENDS -> {
+                FocentraPrimaryButton(
+                    text = "Add Friend",
+                    icon = Icons.Default.PersonAdd,
+                    onClick = { onAddFriend(); onDismiss() },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
         Spacer(Modifier.height(16.dp))
     }
 }
 
 private fun copyToClipboard(context: Context, label: String, text: String) {
-    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
     cm.setPrimaryClip(ClipData.newPlainText(label, text))
     Toast.makeText(context, "Copied $text", Toast.LENGTH_SHORT).show()
 }
