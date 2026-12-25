@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -40,6 +42,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -574,8 +577,19 @@ fun ArenaGroupDetailScreen(
     var safetyError by remember { mutableStateOf<String?>(null) }
     var announcementDraft by remember { mutableStateOf(group.announcement) }
     var showManage by remember { mutableStateOf(false) }
+    val discussionScroll = rememberScrollState()
+    val manageScroll = rememberScrollState()
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LaunchedEffect(messages.size, showManage) {
+        if (!showManage && messages.isNotEmpty()) {
+            discussionScroll.animateScrollTo(discussionScroll.maxValue)
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -623,6 +637,13 @@ fun ArenaGroupDetailScreen(
         }
 
         if (showManage) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(manageScroll),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
             if (isMod) {
                 FocentraCard(modifier = Modifier.fillMaxWidth()) {
                     FocentraTextField(value = announcementDraft, onValueChange = { if (it.length <= 240) announcementDraft = it }, label = "Community announcement")
@@ -671,7 +692,16 @@ fun ArenaGroupDetailScreen(
                     }
                 }
             }
+            Spacer(Modifier.height(12.dp))
+            }
         } else {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(discussionScroll),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
             if (messages.isEmpty()) {
                 EmptyStateCard(icon = Icons.Default.Groups, title = "Welcome to ${group.name}", description = "Share study updates or encourage fellow members below.")
             } else {
@@ -686,6 +716,8 @@ fun ArenaGroupDetailScreen(
                         Text(msg.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground)
                     }
                 }
+            }
+            Spacer(Modifier.height(4.dp))
             }
             if (safetyError != null) {
                 Text(safetyError!!, style = MaterialTheme.typography.labelSmall, color = ext.danger)

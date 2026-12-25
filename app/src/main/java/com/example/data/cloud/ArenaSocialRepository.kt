@@ -374,10 +374,12 @@ class ArenaSocialRepository(
         val safeCode = if (StudyArenaEngine.isValidCode(friendCode)) friendCode else StudyArenaEngine.generateShareCode()
         val safeVisibility = visibility.uppercase().takeIf { it in setOf("PRIVATE", "FRIENDS", "DISCOVERABLE") } ?: "FRIENDS"
         val nowMillis = System.currentTimeMillis()
-        val usernameChanged = existing != null && existing.username.isNotBlank() && existing.username != normalizedUsername
+        val profileRef = db.collection("arena_profiles").document(uid)
+        val effectiveExisting = existing ?: parseProfile(profileRef.get().await())
+        val usernameChanged = effectiveExisting != null && effectiveExisting.username.isNotBlank() && effectiveExisting.username != normalizedUsername
 
-        if (usernameChanged && !ArenaSocialEngine.canChangeUsername(existing!!.usernameChangedAtMillis, nowMillis)) {
-            val daysLeft = ArenaSocialEngine.daysUntilUsernameChange(existing.usernameChangedAtMillis, nowMillis)
+        if (usernameChanged && !ArenaSocialEngine.canChangeUsername(effectiveExisting!!.usernameChangedAtMillis, nowMillis)) {
+            val daysLeft = ArenaSocialEngine.daysUntilUsernameChange(effectiveExisting.usernameChangedAtMillis, nowMillis)
             throw IllegalStateException("You can change your username again in $daysLeft day(s).")
         }
 
@@ -388,9 +390,8 @@ class ArenaSocialRepository(
         }
 
         val batch = db.batch()
-        val profileRef = db.collection("arena_profiles").document(uid)
 
-        if (existing == null) {
+        if (effectiveExisting == null) {
             val createMap = mapOf(
                 "userId" to uid,
                 "username" to normalizedUsername,
@@ -444,8 +445,8 @@ class ArenaSocialRepository(
                 "unlockedAchievementCount" to unlockedAchievementCount.coerceIn(0, 100).toLong(),
                 "activeDaysCsv" to activeDaysCsv.take(1200),
                 "friendCount" to friendCount.coerceIn(0, 500).toLong(),
-                "usernameChangedAtMillis" to if (usernameChanged) nowMillis else existing.usernameChangedAtMillis,
-                "rulesAcceptedAtMillis" to maxOf(existing.rulesAcceptedAtMillis, rulesAcceptedAtMillis),
+                "usernameChangedAtMillis" to if (usernameChanged) nowMillis else effectiveExisting.usernameChangedAtMillis,
+                "rulesAcceptedAtMillis" to maxOf(effectiveExisting.rulesAcceptedAtMillis, rulesAcceptedAtMillis),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             batch.set(profileRef, updateMap, SetOptions.merge())
@@ -474,12 +475,12 @@ class ArenaSocialRepository(
             )
         }
 
-        if (usernameChanged && existing != null && existing.username.isNotBlank()) {
-            batch.delete(db.collection("arena_usernames").document(existing.username))
+        if (usernameChanged && effectiveExisting != null && effectiveExisting.username.isNotBlank()) {
+            batch.delete(db.collection("arena_usernames").document(effectiveExisting.username))
         }
 
         // Keep arena_friend_codes in sync so 6-char friend code search works immediately
-        val effectiveCode = existing?.friendCode?.takeIf { StudyArenaEngine.isValidCode(it) } ?: safeCode
+        val effectiveCode = effectiveExisting?.friendCode?.takeIf { StudyArenaEngine.isValidCode(it) } ?: safeCode
         val avatarIndex = ArenaSocialConstants.AVATARS.indexOfFirst { it.id == avatarId }.coerceIn(0, 7)
         val friendCodeRef = db.collection("arena_friend_codes").document(effectiveCode)
         val existingCodeDoc = runCatching { friendCodeRef.get().await() }.getOrNull()
@@ -577,20 +578,22 @@ class ArenaSocialRepository(
                 FriendRequestAction.COOLDOWN_CANCELLED ->
                     throw IllegalStateException("Please wait a moment before re-sending this request.")
                 FriendRequestAction.RESEND_EXISTING -> {
+                    val safeResendName = myProfile.displayName.trim().take(28).ifBlank { "Student" }.let { if (it.length < 2) "Student" else it }
+                    val safeResendAvatar = myProfile.avatarId.trim().take(32).ifBlank { "leaf_emerald" }
                     reqRef.update(
                         mapOf(
                             "status" to "PENDING",
-                            "senderName" to myProfile.displayName.take(28),
-                            "senderAvatarId" to myProfile.avatarId.take(32),
+                            "senderName" to safeResendName,
+                            "senderAvatarId" to safeResendAvatar,
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     ).await()
                     sendNotificationSafe(
                         recipientUid = targetUid,
-                        senderName = myProfile.displayName,
+                        senderName = safeResendName,
                         eventType = "FRIEND_REQUEST",
                         title = "New friend request",
-                        body = "${myProfile.displayName} wants to connect as a study friend.",
+                        body = "$safeResendName wants to connect as a study friend.",
                         relatedEntityId = pairId
                     )
                     return@runCatchingFirestore FriendRequestOutcome.SENT
@@ -599,17 +602,24 @@ class ArenaSocialRepository(
             }
         }
 
-        val safeTargetCode = if (StudyArenaEngine.isValidCode(targetCode)) targetCode else "FRIEND"
+        val normalizedSenderCode = myProfile.friendCode.trim().uppercase()
+        val normalizedTargetCode = targetCode.trim().uppercase()
+        val safeSenderCode = if (StudyArenaEngine.isValidCode(normalizedSenderCode)) normalizedSenderCode else "FOCENT"
+        val safeTargetCode = if (StudyArenaEngine.isValidCode(normalizedTargetCode)) normalizedTargetCode else "FRIEND"
+        val safeSenderName = myProfile.displayName.trim().take(28).ifBlank { "Student" }.let { if (it.length < 2) "Student" else it }
+        val safeTargetName = targetName.trim().take(28).ifBlank { "Student" }.let { if (it.length < 2) "Student" else it }
+        val safeSenderAvatar = myProfile.avatarId.trim().take(32).ifBlank { "leaf_emerald" }
+        val safeTargetAvatar = targetAvatarId.trim().take(32).ifBlank { "leaf_emerald" }
         val reqMap = mapOf(
             "senderUid" to uid,
-            "senderName" to myProfile.displayName.take(28).ifBlank { "Student" },
-            "senderUsername" to myProfile.username.take(20),
-            "senderAvatarId" to myProfile.avatarId.take(32),
-            "senderCode" to (if (StudyArenaEngine.isValidCode(myProfile.friendCode)) myProfile.friendCode else "FOCENT"),
+            "senderName" to safeSenderName,
+            "senderUsername" to myProfile.username.trim().lowercase().take(20),
+            "senderAvatarId" to safeSenderAvatar,
+            "senderCode" to safeSenderCode,
             "receiverUid" to targetUid,
-            "receiverName" to targetName.take(28).ifBlank { "Student" },
-            "receiverUsername" to targetUsername.take(20),
-            "receiverAvatarId" to targetAvatarId.take(32),
+            "receiverName" to safeTargetName,
+            "receiverUsername" to targetUsername.trim().lowercase().take(20),
+            "receiverAvatarId" to safeTargetAvatar,
             "receiverCode" to safeTargetCode,
             "participantUids" to listOf(uid, targetUid).sorted(),
             "status" to "PENDING",
@@ -619,10 +629,10 @@ class ArenaSocialRepository(
         reqRef.set(reqMap).await()
         sendNotificationSafe(
             recipientUid = targetUid,
-            senderName = myProfile.displayName,
+            senderName = safeSenderName,
             eventType = "FRIEND_REQUEST",
             title = "New friend request",
-            body = "${myProfile.displayName} wants to connect as a study friend.",
+            body = "$safeSenderName wants to connect as a study friend.",
             relatedEntityId = pairId
         )
         FriendRequestOutcome.SENT

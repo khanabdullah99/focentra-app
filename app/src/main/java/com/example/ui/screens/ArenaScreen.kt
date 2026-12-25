@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -81,6 +82,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -1065,21 +1067,97 @@ private fun SignedInArenaScreen(
                         }
                     )
 
-                    ArenaMainTabsStrip(
-                        tabs = arenaTabs,
-                        selectedIndex = tab,
-                        onSelect = { idx ->
-                            tab = idx
-                            if (idx != 2) { activeConversationId = null; socialVm.stopObservingConversation() }
-                            if (idx != 4) { activeGroupId = null; socialVm.stopObservingGroupMessages() }
-                        }
-                    )
+                    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+                    val isInChatPane = (tab == 2 && activeConversation != null) || (tab == 4 && activeGroup != null)
+
+                    if (!(imeVisible && isInChatPane)) {
+                        ArenaMainTabsStrip(
+                            tabs = arenaTabs,
+                            selectedIndex = tab,
+                            onSelect = { idx ->
+                                tab = idx
+                                if (idx != 2) { activeConversationId = null; socialVm.stopObservingConversation() }
+                                if (idx != 4) { activeGroupId = null; socialVm.stopObservingGroupMessages() }
+                            }
+                        )
+                    }
 
                     Spacer(Modifier.height(4.dp))
 
+                    if (isInChatPane) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .padding(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    top = 4.dp,
+                                    bottom = if (imeVisible) 8.dp else 96.dp
+                                ),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (!bannerText.isNullOrBlank()) {
+                                ArenaBannerCard(
+                                    text = bannerText,
+                                    onDismiss = { socialVm.clearBanner(); cloudVm.clearBanner(); localBanner = null }
+                                )
+                            }
+                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                if (tab == 2 && activeConversation != null) {
+                                    LaunchedEffect(activeConversation.id) {
+                                        socialVm.markConversationRead(activeConversation)
+                                    }
+                                    val isStillFriend = friendships.any { it.id == activeConversation.id }
+                                    ArenaChatScreen(
+                                        currentUserId = currentUserId,
+                                        conversation = activeConversation,
+                                        messages = activeMessages,
+                                        isMuted = activeConversation.id in mutedConvIds,
+                                        isArchived = activeConversation.id in archivedConvIds,
+                                        clearedAfterMillis = clearedConvMap[activeConversation.id] ?: 0L,
+                                        isStillFriend = isStillFriend,
+                                        onBack = { activeConversationId = null; socialVm.stopObservingConversation() },
+                                        onSendMessage = { txt, type, onSent ->
+                                            requireRulesAccepted { socialVm.sendMessage(activeConversation, txt, type, onSent) }
+                                        },
+                                        onReact = { msg, rx -> socialVm.reactToMessage(activeConversation.id, msg, rx) },
+                                        onToggleMute = { socialVm.toggleMuteConversation(activeConversation.id) },
+                                        onToggleArchive = { socialVm.toggleArchiveConversation(activeConversation.id) },
+                                        onClearLocal = { socialVm.clearConversationLocally(activeConversation.id) },
+                                        onToggleBlock = { blk ->
+                                            socialVm.setConversationBlocked(activeConversation, blk)
+                                            if (blk) cloudVm.blockUser(activeConversation.otherUid(currentUserId))
+                                            else cloudVm.unblockUser(activeConversation.otherUid(currentUserId))
+                                        },
+                                        onReport = { uid, type -> reportPayload = Triple(uid, activeConversation.otherName(currentUserId), type) }
+                                    )
+                                } else if (tab == 4 && activeGroup != null) {
+                                    ArenaGroupDetailScreen(
+                                        currentUserId = currentUserId,
+                                        group = activeGroup,
+                                        messages = activeGroupMessages,
+                                        onBack = { activeGroupId = null; socialVm.stopObservingGroupMessages() },
+                                        onSendMessage = { txt, onSent -> requireRulesAccepted { socialVm.sendGroupMessage(activeGroup, txt, onSent) } },
+                                        onPostAnnouncement = { socialVm.postGroupAnnouncement(activeGroup, it) },
+                                        onApproveMember = { uid, ok -> socialVm.approveGroupMember(activeGroup, uid, ok) },
+                                        onSetMod = { uid, isMod -> socialVm.setGroupModerator(activeGroup, uid, isMod) },
+                                        onRemoveMember = { uid, ban -> socialVm.removeOrBanGroupMember(activeGroup, uid, ban) },
+                                        onLeaveGroup = { socialVm.leaveGroup(activeGroup); activeGroupId = null },
+                                        onReport = { uid, type -> reportPayload = Triple(uid, activeGroup.name, type) }
+                                    )
+                                }
+                            }
+                        }
+                    } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 8.dp,
+                            bottom = if (imeVisible) 16.dp else 96.dp
+                        ),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         if (!bannerText.isNullOrBlank()) {
@@ -1355,50 +1433,20 @@ private fun SignedInArenaScreen(
                             }
 
                             2 -> item {
-                                if (activeConversation != null) {
-                                    LaunchedEffect(activeConversation.id) {
-                                        socialVm.markConversationRead(activeConversation)
+                                ArenaMessagesTab(
+                                    currentUserId = currentUserId,
+                                    conversations = conversations,
+                                    mutedIds = mutedConvIds,
+                                    archivedIds = archivedConvIds,
+                                    onOpenChat = { conv ->
+                                        activeConversationId = conv.id
+                                        socialVm.observeConversation(conv.id)
+                                    },
+                                    onGoToFriends = {
+                                        requestedFriendsSubTab = 0
+                                        tab = 1
                                     }
-                                    val isStillFriend = friendships.any { it.id == activeConversation.id }
-                                    ArenaChatScreen(
-                                        currentUserId = currentUserId,
-                                        conversation = activeConversation,
-                                        messages = activeMessages,
-                                        isMuted = activeConversation.id in mutedConvIds,
-                                        isArchived = activeConversation.id in archivedConvIds,
-                                        clearedAfterMillis = clearedConvMap[activeConversation.id] ?: 0L,
-                                        isStillFriend = isStillFriend,
-                                        onBack = { activeConversationId = null; socialVm.stopObservingConversation() },
-                                        onSendMessage = { txt, type, onSent ->
-                                            requireRulesAccepted { socialVm.sendMessage(activeConversation, txt, type, onSent) }
-                                        },
-                                        onReact = { msg, rx -> socialVm.reactToMessage(activeConversation.id, msg, rx) },
-                                        onToggleMute = { socialVm.toggleMuteConversation(activeConversation.id) },
-                                        onToggleArchive = { socialVm.toggleArchiveConversation(activeConversation.id) },
-                                        onClearLocal = { socialVm.clearConversationLocally(activeConversation.id) },
-                                        onToggleBlock = { blk ->
-                                            socialVm.setConversationBlocked(activeConversation, blk)
-                                            if (blk) cloudVm.blockUser(activeConversation.otherUid(currentUserId))
-                                            else cloudVm.unblockUser(activeConversation.otherUid(currentUserId))
-                                        },
-                                        onReport = { uid, type -> reportPayload = Triple(uid, activeConversation.otherName(currentUserId), type) }
-                                    )
-                                } else {
-                                    ArenaMessagesTab(
-                                        currentUserId = currentUserId,
-                                        conversations = conversations,
-                                        mutedIds = mutedConvIds,
-                                        archivedIds = archivedConvIds,
-                                        onOpenChat = { conv ->
-                                            activeConversationId = conv.id
-                                            socialVm.observeConversation(conv.id)
-                                        },
-                                        onGoToFriends = {
-                                            requestedFriendsSubTab = 0
-                                            tab = 1
-                                        }
-                                    )
-                                }
+                                )
                             }
 
                             3 -> item {
@@ -1434,38 +1482,23 @@ private fun SignedInArenaScreen(
                             }
 
                             else -> item {
-                                if (activeGroup != null) {
-                                    ArenaGroupDetailScreen(
-                                        currentUserId = currentUserId,
-                                        group = activeGroup,
-                                        messages = activeGroupMessages,
-                                        onBack = { activeGroupId = null; socialVm.stopObservingGroupMessages() },
-                                        onSendMessage = { txt, onSent -> requireRulesAccepted { socialVm.sendGroupMessage(activeGroup, txt, onSent) } },
-                                        onPostAnnouncement = { socialVm.postGroupAnnouncement(activeGroup, it) },
-                                        onApproveMember = { uid, ok -> socialVm.approveGroupMember(activeGroup, uid, ok) },
-                                        onSetMod = { uid, isMod -> socialVm.setGroupModerator(activeGroup, uid, isMod) },
-                                        onRemoveMember = { uid, ban -> socialVm.removeOrBanGroupMember(activeGroup, uid, ban) },
-                                        onLeaveGroup = { socialVm.leaveGroup(activeGroup); activeGroupId = null },
-                                        onReport = { uid, type -> reportPayload = Triple(uid, activeGroup.name, type) }
-                                    )
-                                } else {
-                                    ArenaCommunitiesTab(
-                                        myGroups = myGroups,
-                                        publicGroups = publicGroups,
-                                        onCreateGroup = { name, av, desc, cat, subj, rules, isPriv, limit ->
-                                            requireRulesAccepted { socialVm.createGroup(name, av, desc, cat, subj, rules, isPriv, limit, myHealthyGroupScore) }
-                                        },
-                                        onJoinGroup = { g -> requireRulesAccepted { socialVm.joinGroup(g, myHealthyGroupScore) } },
-                                        onOpenGroup = { g ->
-                                            activeGroupId = g.id
-                                            socialVm.observeGroupMessages(g.id)
-                                            socialVm.syncGroupScore(g, myHealthyGroupScore)
-                                        },
-                                        onReport = { uid, label, type -> reportPayload = Triple(uid, label, type) }
-                                    )
-                                }
+                                ArenaCommunitiesTab(
+                                    myGroups = myGroups,
+                                    publicGroups = publicGroups,
+                                    onCreateGroup = { name, av, desc, cat, subj, rules, isPriv, limit ->
+                                        requireRulesAccepted { socialVm.createGroup(name, av, desc, cat, subj, rules, isPriv, limit, myHealthyGroupScore) }
+                                    },
+                                    onJoinGroup = { g -> requireRulesAccepted { socialVm.joinGroup(g, myHealthyGroupScore) } },
+                                    onOpenGroup = { g ->
+                                        activeGroupId = g.id
+                                        socialVm.observeGroupMessages(g.id)
+                                        socialVm.syncGroupScore(g, myHealthyGroupScore)
+                                    },
+                                    onReport = { uid, label, type -> reportPayload = Triple(uid, label, type) }
+                                )
                             }
                         }
+                    }
                     }
                 }
             }

@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -42,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -265,6 +268,8 @@ private fun FocentraMainShell(
     }
 
     val ext = FocentraThemeTokens.colors
+    val density = LocalDensity.current
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
 
     CompositionLocalProvider(LocalFocentraMotionConfig provides motionConfig) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -272,7 +277,7 @@ private fun FocentraMainShell(
                 containerColor = ext.bgBottom,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 bottomBar = {
-                    if (showBottomBar) {
+                    if (showBottomBar && !imeVisible) {
                         FocentraFloatingDock(
                             leftItems = listOf(
                                 DockNavItem(FocentraRoutes.HOME, "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
@@ -294,6 +299,7 @@ private fun FocentraMainShell(
                         .fillMaxSize()
                         .padding(innerPadding)
                         .statusBarsPadding()
+                        .imePadding()
                 ) {
                     NavHost(
                         navController = navController,

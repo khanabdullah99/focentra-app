@@ -572,42 +572,44 @@ class ArenaSocialViewModel(
         _busyFriendActionUids.value = _busyFriendActionUids.value + targetUid
         viewModelScope.launch {
             try {
-                val activeProfile = _myProfile.value ?: run {
-                    val autoUsername = ArenaSocialEngine.defaultUsernameFrom(fallbackDisplayName, currentUserId)
-                    socialRepo.upsertProfile(
-                        existing = null,
-                        username = autoUsername,
-                        displayName = fallbackDisplayName,
-                        avatarId = fallbackAvatarId,
-                        bio = "",
-                        friendCode = fallbackFriendCode,
-                        interests = emptyList(),
-                        subjects = emptyList(),
-                        pinnedBadges = emptyList(),
-                        visibility = "FRIENDS",
-                        shareStreak = true,
-                        shareActivity = true,
-                        shareInRankings = true,
-                        currentStreak = 0,
-                        highestStreak = 0,
-                        totalFocusMinutes = 0,
-                        completedSessions = 0,
-                        weeklyFocusMinutes = 0,
-                        goalsCompleted = 0,
-                        unlockedAchievementCount = 0,
-                        activeDaysCsv = "",
-                        friendCount = _friendships.value.size,
-                        rulesAcceptedAtMillis = System.currentTimeMillis()
-                    ).getOrThrow()
-                    ArenaProfileDoc(
-                        id = currentUserId,
-                        userId = currentUserId,
-                        username = autoUsername,
-                        displayName = fallbackDisplayName,
-                        avatarId = fallbackAvatarId,
-                        friendCode = fallbackFriendCode
-                    )
-                }
+                val activeProfile = _myProfile.value
+                    ?: socialRepo.getProfile(currentUserId).getOrNull()
+                    ?: run {
+                        val autoUsername = ArenaSocialEngine.defaultUsernameFrom(fallbackDisplayName, currentUserId)
+                        socialRepo.upsertProfile(
+                            existing = null,
+                            username = autoUsername,
+                            displayName = fallbackDisplayName,
+                            avatarId = fallbackAvatarId,
+                            bio = "",
+                            friendCode = fallbackFriendCode,
+                            interests = emptyList(),
+                            subjects = emptyList(),
+                            pinnedBadges = emptyList(),
+                            visibility = "FRIENDS",
+                            shareStreak = true,
+                            shareActivity = true,
+                            shareInRankings = true,
+                            currentStreak = 0,
+                            highestStreak = 0,
+                            totalFocusMinutes = 0,
+                            completedSessions = 0,
+                            weeklyFocusMinutes = 0,
+                            goalsCompleted = 0,
+                            unlockedAchievementCount = 0,
+                            activeDaysCsv = "",
+                            friendCount = _friendships.value.size,
+                            rulesAcceptedAtMillis = System.currentTimeMillis()
+                        ).getOrThrow()
+                        ArenaProfileDoc(
+                            id = currentUserId,
+                            userId = currentUserId,
+                            username = autoUsername,
+                            displayName = fallbackDisplayName,
+                            avatarId = fallbackAvatarId,
+                            friendCode = fallbackFriendCode
+                        )
+                    }
                 val outcome = socialRepo.sendFriendRequest(
                     myProfile = activeProfile,
                     targetUid = targetUid,

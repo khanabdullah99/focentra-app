@@ -24,6 +24,13 @@ service cloud.firestore {
       return isSignedIn() && exists(/databases/$(database)/documents/arena_moderators/$(request.auth.uid));
     }
 
+    function isPairMemberById(docId) {
+      return isSignedIn() && (
+        docId.matches('^' + request.auth.uid + '_.+$') ||
+        docId.matches('^.+_' + request.auth.uid + '$')
+      );
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -516,16 +523,19 @@ service cloud.firestore {
 
     // --- 3. Atomic Private Room Access Proofs ---
     match /arena_room_access/{accessId} {
-      allow get: if isSignedIn() && isValidId(accessId) && existing().userId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(accessId) && (
+        (resource == null && accessId.matches('^.+__' + request.auth.uid + '$')) ||
+        (resource != null && existing().userId == request.auth.uid)
+      );
       allow list: if false;
       allow create: if isSignedIn() && isValidId(accessId) &&
         incoming().keys().hasAll(['roomId', 'userId', 'inviteCode', 'createdAt']) &&
         incoming().keys().hasOnly(['roomId', 'userId', 'inviteCode', 'createdAt']) &&
         accessId == (incoming().roomId + '__' + request.auth.uid) &&
         isValidRoomAccess(incoming(), incoming().roomId) &&
-        exists(/databases/$(database)/documents/arena_invite_codes/$(incoming().inviteCode)) &&
-        get(/databases/$(database)/documents/arena_invite_codes/$(incoming().inviteCode)).data.roomId == incoming().roomId &&
-        get(/databases/$(database)/documents/arena_invite_codes/$(incoming().inviteCode)).data.active == true;
+        existsAfter(/databases/$(database)/documents/arena_invite_codes/$(incoming().inviteCode)) &&
+        getAfter(/databases/$(database)/documents/arena_invite_codes/$(incoming().inviteCode)).data.roomId == incoming().roomId &&
+        getAfter(/databases/$(database)/documents/arena_invite_codes/$(incoming().inviteCode)).data.active == true;
       allow update: if false;
       allow delete: if isSignedIn() && isValidId(accessId) && existing().userId == request.auth.uid;
     }
@@ -709,7 +719,8 @@ service cloud.firestore {
     // --- 9. Mutual-Consent Friend Requests ---
     match /arena_friend_requests/{requestId} {
       allow get: if isSignedIn() && isValidId(requestId) && (
-        request.auth.uid in existing().participantUids
+        (resource == null && isPairMemberById(requestId)) ||
+        (resource != null && request.auth.uid in existing().participantUids)
       );
       allow list: if isSignedIn() && (request.auth.uid in existing().participantUids);
 
@@ -758,7 +769,10 @@ service cloud.firestore {
 
     // --- 10. Mutual Friendships (unlocks 1:1 messaging) ---
     match /arena_friendships/{friendshipId} {
-      allow get: if isSignedIn() && isValidId(friendshipId) && (request.auth.uid in existing().userIds);
+      allow get: if isSignedIn() && isValidId(friendshipId) && (
+        (resource == null && isPairMemberById(friendshipId)) ||
+        (resource != null && request.auth.uid in existing().userIds)
+      );
       allow list: if isSignedIn() && (request.auth.uid in existing().userIds);
 
       allow create: if isSignedIn() && isValidId(friendshipId) &&
@@ -781,7 +795,10 @@ service cloud.firestore {
 
     // --- 11. Friend-Only Private Conversations ("Focentra Messages") ---
     match /arena_conversations/{conversationId} {
-      allow get: if isSignedIn() && isValidId(conversationId) && (request.auth.uid in existing().participantIds);
+      allow get: if isSignedIn() && isValidId(conversationId) && (
+        (resource == null && isPairMemberById(conversationId)) ||
+        (resource != null && request.auth.uid in existing().participantIds)
+      );
       allow list: if isSignedIn() && (request.auth.uid in existing().participantIds);
 
       allow create: if isSignedIn() && isValidId(conversationId) &&

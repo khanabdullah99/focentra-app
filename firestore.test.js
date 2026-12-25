@@ -4,6 +4,7 @@ const {
   assertSucceeds,
 } = require("@firebase/rules-unit-testing");
 const { test, before, after, beforeEach } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 
 let testEnv;
@@ -107,7 +108,8 @@ test("Public room creation, aligned query, join, preset reaction, and ghost-fiel
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
 
-  await assertSucceeds(aliceDb.collection("arena_rooms").doc("room_pub").set(makeRoomPayload()));
+  const pubRoomData = makeRoomPayload();
+  await assertSucceeds(aliceDb.collection("arena_rooms").doc("room_pub").set(pubRoomData));
   // Reject ghost field / id field / featured spoofing
   await assertFails(
     aliceDb.collection("arena_rooms").doc("room_spoof").set(makeRoomPayload({ featured: true }))
@@ -125,7 +127,7 @@ test("Public room creation, aligned query, join, preset reaction, and ghost-fiel
     bobDb.collection("arena_rooms").doc("room_pub").update({
       memberUids: [ALICE_UID, BOB_UID],
       participants: {
-        [ALICE_UID]: makeRoomPayload().participants[ALICE_UID],
+        [ALICE_UID]: pubRoomData.participants[ALICE_UID],
         [BOB_UID]: {
           nickname: "Diya",
           status: "STUDYING",
@@ -170,22 +172,27 @@ test("Private rooms block non-members and invite codes cannot be listed", async 
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
 
-  await assertSucceeds(
-    aliceDb.collection("arena_rooms").doc("room_priv").set(makeRoomPayload({ privateRoom: true }))
-  );
-  await assertSucceeds(
-    aliceDb.collection("arena_invite_codes").doc("XYZ789").set({
-      roomId: "room_priv",
-      roomName: "JEE Physics Deep Work",
-      category: "JEE Preparation",
-      subject: "Physics",
-      examTag: "JEE",
-      durationMinutes: 50,
-      hostUid: ALICE_UID,
-      active: true,
-      createdAt: nowPast(5000),
-    })
-  );
+  const privRoomData = makeRoomPayload({ privateRoom: true });
+  const createBatch = aliceDb.batch();
+  createBatch.set(aliceDb.collection("arena_rooms").doc("room_priv"), privRoomData);
+  createBatch.set(aliceDb.collection("arena_invite_codes").doc("XYZ789"), {
+    roomId: "room_priv",
+    roomName: "JEE Physics Deep Work",
+    category: "JEE Preparation",
+    subject: "Physics",
+    examTag: "JEE",
+    durationMinutes: 50,
+    hostUid: ALICE_UID,
+    active: true,
+    createdAt: nowPast(5000),
+  });
+  createBatch.set(aliceDb.collection("arena_room_access").doc(`room_priv__${ALICE_UID}`), {
+    roomId: "room_priv",
+    userId: ALICE_UID,
+    inviteCode: "XYZ789",
+    createdAt: nowPast(5000),
+  });
+  await assertSucceeds(createBatch.commit());
 
   // Carol cannot list invite codes or read private room directly
   await assertFails(carolDb.collection("arena_invite_codes").get());
@@ -203,7 +210,7 @@ test("Private rooms block non-members and invite codes cannot be listed", async 
   batch.update(bobDb.collection("arena_rooms").doc("room_priv"), {
     memberUids: [ALICE_UID, BOB_UID],
     participants: {
-      [ALICE_UID]: makeRoomPayload().participants[ALICE_UID],
+      [ALICE_UID]: privRoomData.participants[ALICE_UID],
       [BOB_UID]: {
         nickname: "Diya",
         status: "STUDYING",
@@ -349,6 +356,15 @@ test("Friend-only messaging requires accepted friendship and member-scoped queri
     })
   );
 
+  // Pair members can check non-existent friendship/request/conversation docs before creation;
+  // third parties (Carol) are always denied.
+  await assertSucceeds(aliceDb.collection("arena_friendships").doc(pairId).get());
+  await assertSucceeds(aliceDb.collection("arena_friend_requests").doc(pairId).get());
+  await assertSucceeds(aliceDb.collection("arena_conversations").doc(pairId).get());
+  await assertFails(carolDb.collection("arena_friendships").doc(pairId).get());
+  await assertFails(carolDb.collection("arena_friend_requests").doc(pairId).get());
+  await assertFails(carolDb.collection("arena_conversations").doc(pairId).get());
+
   // Alice sends request
   await assertSucceeds(
     aliceDb.collection("arena_friend_requests").doc(pairId).set({
@@ -416,7 +432,11 @@ test("Friend-only messaging requires accepted friendship and member-scoped queri
       createdAt: nowPast(300),
     })
   );
-  await assertFails(carolDb.collection("arena_conversations").doc(pairId).collection("messages").where("memberUids", "array-contains", CAROL_UID).get());
+  await assertFails(carolDb.collection("arena_conversations").doc(pairId).collection("messages").get());
+  const carolScoped = await assertSucceeds(
+    carolDb.collection("arena_conversations").doc(pairId).collection("messages").where("memberUids", "array-contains", CAROL_UID).get()
+  );
+  assert.equal(carolScoped.empty, true);
 });
 
 test("Notifications remain recipient-scoped and activity feed allows positive reactions only", async () => {
