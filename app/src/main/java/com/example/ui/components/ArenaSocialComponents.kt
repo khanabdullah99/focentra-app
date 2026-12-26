@@ -20,13 +20,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -299,10 +307,14 @@ fun ArenaNotificationSheet(
     onUpdatePrefs: (SocialNotificationPrefs) -> Unit,
     onMarkRead: (String) -> Unit,
     onMarkAllRead: () -> Unit,
+    onOpenNotification: (ArenaNotificationDoc) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val ext = FocentraThemeTokens.colors
     var showSettings by remember { mutableStateOf(false) }
+
+    val unreadItems = remember(notifications) { notifications.filter { !it.read } }
+    val earlierItems = remember(notifications) { notifications.filter { it.read } }
 
     FocentraBottomSheet(title = "Arena Updates", onDismiss = onDismiss) {
         Row(
@@ -311,34 +323,94 @@ fun ArenaNotificationSheet(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FocentraChip(label = "Inbox", selected = !showSettings, onClick = { showSettings = false })
-                FocentraChip(label = "Preferences", selected = showSettings, onClick = { showSettings = true })
+                FocentraChip(
+                    label = if (unreadItems.isNotEmpty()) "Inbox (${unreadItems.size})" else "Inbox",
+                    selected = !showSettings,
+                    onClick = { showSettings = false }
+                )
+                FocentraChip(
+                    label = "Preferences",
+                    selected = showSettings,
+                    onClick = { showSettings = true }
+                )
             }
-            if (!showSettings && notifications.any { !it.read }) {
+            if (!showSettings && unreadItems.isNotEmpty()) {
                 TextButton(onClick = onMarkAllRead, modifier = Modifier.testTag("arena_mark_all_read")) {
                     Icon(Icons.Default.DoneAll, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Mark read")
+                    Text("Mark all read", maxLines = 1)
                 }
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(
-            "In-app updates sync when Focentra is open. Background push notifications are not enabled on this plan.",
-            style = MaterialTheme.typography.labelSmall,
-            color = ext.textMuted
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+            Text(
+                text = "Live in-app alerts while Focentra is open",
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.textMuted
+            )
+        }
         Spacer(Modifier.height(10.dp))
 
         if (showSettings) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                NotifToggleRow("Friend requests & accepts", prefs.notifyFriends) { onUpdatePrefs(prefs.copy(notifyFriends = it)) }
-                NotifToggleRow("Friend messages", prefs.notifyMessages) { onUpdatePrefs(prefs.copy(notifyMessages = it)) }
-                NotifToggleRow("Challenge updates", prefs.notifyChallenges) { onUpdatePrefs(prefs.copy(notifyChallenges = it)) }
-                NotifToggleRow("Study rooms & communities", prefs.notifyRooms) { onUpdatePrefs(prefs.copy(notifyRooms = it)) }
-                NotifToggleRow("Milestones & achievements", prefs.notifyAchievements) { onUpdatePrefs(prefs.copy(notifyAchievements = it)) }
-                HorizontalDivider(color = ext.divider, modifier = Modifier.padding(vertical = 4.dp))
-                NotifToggleRow("Hide message previews", prefs.hidePreview) { onUpdatePrefs(prefs.copy(hidePreview = it)) }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = ext.bgTop,
+                border = BorderStroke(1.dp, ext.cardBorder)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    NotifToggleRow(
+                        icon = Icons.Default.PersonAdd,
+                        label = "Friend requests & accepts",
+                        subtitle = "Know when classmates connect",
+                        checked = prefs.notifyFriends
+                    ) { onUpdatePrefs(prefs.copy(notifyFriends = it)) }
+                    HorizontalDivider(color = ext.divider, modifier = Modifier.padding(horizontal = 14.dp))
+                    NotifToggleRow(
+                        icon = Icons.Default.ChatBubbleOutline,
+                        label = "Friend messages",
+                        subtitle = "Direct study check-ins",
+                        checked = prefs.notifyMessages
+                    ) { onUpdatePrefs(prefs.copy(notifyMessages = it)) }
+                    HorizontalDivider(color = ext.divider, modifier = Modifier.padding(horizontal = 14.dp))
+                    NotifToggleRow(
+                        icon = Icons.Default.EmojiEvents,
+                        label = "Challenge updates",
+                        subtitle = "Invites and completions",
+                        checked = prefs.notifyChallenges
+                    ) { onUpdatePrefs(prefs.copy(notifyChallenges = it)) }
+                    HorizontalDivider(color = ext.divider, modifier = Modifier.padding(horizontal = 14.dp))
+                    NotifToggleRow(
+                        icon = Icons.Default.Groups,
+                        label = "Study rooms & communities",
+                        subtitle = "Invites and group activity",
+                        checked = prefs.notifyRooms
+                    ) { onUpdatePrefs(prefs.copy(notifyRooms = it)) }
+                    HorizontalDivider(color = ext.divider, modifier = Modifier.padding(horizontal = 14.dp))
+                    NotifToggleRow(
+                        icon = Icons.Default.AutoAwesome,
+                        label = "Milestones & achievements",
+                        subtitle = "Streaks and shared badges",
+                        checked = prefs.notifyAchievements
+                    ) { onUpdatePrefs(prefs.copy(notifyAchievements = it)) }
+                    HorizontalDivider(color = ext.divider, modifier = Modifier.padding(horizontal = 14.dp))
+                    NotifToggleRow(
+                        icon = Icons.Default.VisibilityOff,
+                        label = "Hide message previews",
+                        subtitle = "Keep message text private in alerts",
+                        checked = prefs.hidePreview
+                    ) { onUpdatePrefs(prefs.copy(hidePreview = it)) }
+                }
             }
         } else if (notifications.isEmpty()) {
             EmptyStateCard(
@@ -354,39 +426,42 @@ fun ArenaNotificationSheet(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                notifications.forEach { n ->
-                    val ts = n.createdAt?.toDate()?.time ?: 0L
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (n.read) ext.bgTop else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
-                            .border(1.dp, if (n.read) ext.cardBorder else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                            .clickable { if (!n.read) onMarkRead(n.id) }
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            if (n.read) Icons.Default.CheckCircle else Icons.Default.Notifications,
-                            contentDescription = null,
-                            tint = if (n.read) ext.textMuted else MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
+                if (unreadItems.isNotEmpty()) {
+                    Text(
+                        text = "New",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                    )
+                    unreadItems.forEach { n ->
+                        ArenaNotificationRow(
+                            notification = n,
+                            hidePreview = prefs.hidePreview,
+                            onClick = {
+                                if (!n.read) onMarkRead(n.id)
+                                onOpenNotification(n)
+                            }
                         )
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(n.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                if (prefs.hidePreview && n.eventType == "MESSAGE") "New message from a friend." else n.body,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (ts > 0L) {
-                            Spacer(Modifier.width(6.dp))
-                            Text(ArenaSocialEngine.formatRelativeTime(ts), style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
-                        }
+                    }
+                }
+                if (earlierItems.isNotEmpty()) {
+                    Text(
+                        text = "Earlier",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = ext.textMuted,
+                        modifier = Modifier.padding(
+                            start = 4.dp,
+                            end = 4.dp,
+                            top = if (unreadItems.isNotEmpty()) 6.dp else 2.dp,
+                            bottom = 2.dp
+                        )
+                    )
+                    earlierItems.forEach { n ->
+                        ArenaNotificationRow(
+                            notification = n,
+                            hidePreview = prefs.hidePreview,
+                            onClick = { onOpenNotification(n) }
+                        )
                     }
                 }
             }
@@ -396,13 +471,141 @@ fun ArenaNotificationSheet(
 }
 
 @Composable
-private fun NotifToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+private fun ArenaNotificationRow(
+    notification: ArenaNotificationDoc,
+    hidePreview: Boolean,
+    onClick: () -> Unit
+) {
+    val ext = FocentraThemeTokens.colors
+    val ts = notification.createdAt?.toDate()?.time ?: 0L
+    val (icon, tint) = when (notification.eventType) {
+        "FRIEND_REQUEST" -> Icons.Default.PersonAdd to MaterialTheme.colorScheme.primary
+        "FRIEND_ACCEPTED" -> Icons.Default.People to MaterialTheme.colorScheme.primary
+        "MESSAGE" -> Icons.Default.ChatBubbleOutline to MaterialTheme.colorScheme.secondary
+        "CHALLENGE_INVITE", "CHALLENGE_COMPLETE" -> Icons.Default.EmojiEvents to ext.amberHighlight
+        "ROOM_INVITE", "GROUP_JOIN" -> Icons.Default.Groups to MaterialTheme.colorScheme.primary
+        else -> Icons.Default.AutoAwesome to ext.amberHighlight
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        color = if (notification.read) ext.bgTop else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.36f),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (notification.read) ext.cardBorder else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+        )
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(tint.copy(alpha = if (notification.read) 0.12f else 0.18f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (notification.read) tint.copy(alpha = 0.72f) else tint,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = notification.title,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = if (notification.read) FontWeight.Medium else FontWeight.Bold
+                        ),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (ts > 0L) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = ArenaSocialEngine.formatRelativeTime(ts),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (notification.read) ext.textMuted else MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (hidePreview && notification.eventType == "MESSAGE") {
+                        "New message from a friend."
+                    } else {
+                        notification.body
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (!notification.read) {
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotifToggleRow(
+    icon: ImageVector,
+    label: String,
+    subtitle: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit
+) {
+    val ext = FocentraThemeTokens.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onChange(!checked) }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (checked) MaterialTheme.colorScheme.primary else ext.textMuted,
+            modifier = Modifier.size(19.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.textMuted
+            )
+        }
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }

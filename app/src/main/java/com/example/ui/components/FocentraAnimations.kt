@@ -73,6 +73,7 @@ data class FocentraMotionConfig(
 }
 
 val LocalFocentraMotionConfig = compositionLocalOf { FocentraMotionConfig() }
+val LocalImeVisible = compositionLocalOf { false }
 
 /**
  * Subtle spring press scale for buttons and interactive cards.

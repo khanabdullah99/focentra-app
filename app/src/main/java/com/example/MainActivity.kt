@@ -88,6 +88,7 @@ import com.example.ui.components.AchievementUnlockOverlay
 import com.example.ui.components.DailyGoalCompleteOverlay
 import com.example.ui.components.FocentraMotionConfig
 import com.example.ui.components.LocalFocentraMotionConfig
+import com.example.ui.components.LocalImeVisible
 import com.example.ui.components.StreakMilestoneOverlay
 import com.example.ui.theme.FocentraTheme
 import com.example.ui.theme.FocentraThemeTokens
@@ -271,7 +272,10 @@ private fun FocentraMainShell(
     val density = LocalDensity.current
     val imeVisible = WindowInsets.ime.getBottom(density) > 0
 
-    CompositionLocalProvider(LocalFocentraMotionConfig provides motionConfig) {
+    CompositionLocalProvider(
+        LocalFocentraMotionConfig provides motionConfig,
+        LocalImeVisible provides imeVisible
+    ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Scaffold(
                 containerColor = ext.bgBottom,

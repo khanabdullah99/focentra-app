@@ -1,11 +1,16 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -15,11 +20,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -38,6 +49,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,10 +63,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.cloud.ArenaChallengeDoc
 import com.example.data.cloud.ArenaFriendshipDoc
 import com.example.data.cloud.ArenaGroupDoc
@@ -74,6 +90,7 @@ import com.example.ui.components.FocentraDialog
 import com.example.ui.components.FocentraPrimaryButton
 import com.example.ui.components.FocentraProgressBar
 import com.example.ui.components.FocentraTextField
+import com.example.ui.components.LocalImeVisible
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.FocentraThemeTokens
@@ -571,6 +588,7 @@ fun ArenaGroupDetailScreen(
 ) {
     BackHandler(onBack = onBack)
     val ext = FocentraThemeTokens.colors
+    val imeVisible = LocalImeVisible.current
     val isOwner = group.ownerId == currentUserId
     val isMod = isOwner || currentUserId in group.moderatorUids
     var draft by remember { mutableStateOf("") }
@@ -580,59 +598,99 @@ fun ArenaGroupDetailScreen(
     val discussionScroll = rememberScrollState()
     val manageScroll = rememberScrollState()
 
-    LaunchedEffect(messages.size, showManage) {
+    LaunchedEffect(messages.size, showManage, imeVisible) {
         if (!showManage && messages.isNotEmpty()) {
             discussionScroll.animateScrollTo(discussionScroll.maxValue)
         }
     }
 
+    val sendGroupDraft: () -> Unit = {
+        val check = ArenaSocialEngine.filterMessageSafety(draft, ArenaSocialConstants.MAX_GROUP_MESSAGE_LENGTH)
+        if (!check.isAllowed) {
+            safetyError = check.blockedReason
+        } else {
+            onSendMessage(check.sanitizedText) { draft = ""; safetyError = null }
+        }
+    }
+
+    val sendBtnBg by animateColorAsState(
+        targetValue = if (draft.isNotBlank()) MaterialTheme.colorScheme.primary else ext.cardBorder.copy(alpha = 0.7f),
+        animationSpec = tween(durationMillis = 180),
+        label = "group_send_bg"
+    )
+    val sendBtnTint by animateColorAsState(
+        targetValue = if (draft.isNotBlank()) MaterialTheme.colorScheme.onPrimary else ext.textMuted,
+        animationSpec = tween(durationMillis = 180),
+        label = "group_send_tint"
+    )
+
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(ext.card)
-                .border(1.dp, ext.cardBorder, RoundedCornerShape(16.dp))
-                .padding(horizontal = 4.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = ext.card,
+            border = BorderStroke(1.dp, ext.cardBorder)
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onBackground)
-            }
-            ArenaGroupAvatarArt(avatarKey = group.avatarKey, size = 38.dp)
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(group.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${group.category} • ${group.memberCount} members • Code ${group.inviteCode}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            IconButton(onClick = { onReport(group.ownerId, SocialReportContentType.GROUP) }) {
-                Icon(Icons.Default.Flag, contentDescription = "Report group", tint = ext.warning)
-            }
-        }
-
-        if (group.announcement.isNotBlank()) {
-            FocentraCard(modifier = Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Campaign, contentDescription = null, tint = ext.amberHighlight, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(group.announcement, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onBackground)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onBackground)
+                }
+                ArenaGroupAvatarArt(avatarKey = group.avatarKey, size = 38.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(group.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${group.category} · ${group.memberCount} members · ${group.inviteCode}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                IconButton(onClick = { onReport(group.ownerId, SocialReportContentType.GROUP) }) {
+                    Icon(Icons.Default.Flag, contentDescription = "Report group", tint = ext.warning, modifier = Modifier.size(19.dp))
                 }
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            FocentraChip(label = "Discussion", selected = !showManage, onClick = { showManage = false })
-            FocentraChip(label = if (isMod && group.pendingUids.isNotEmpty()) "Members (${group.pendingUids.size})" else "Members", selected = showManage, onClick = { showManage = true })
-            Spacer(Modifier.weight(1f))
-            if (!isOwner) {
-                TextButton(onClick = onLeaveGroup) { Text("Leave", color = ext.danger, maxLines = 1) }
+        if (group.announcement.isNotBlank() && !(imeVisible && !showManage)) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = ext.amberHighlight.copy(alpha = 0.1f),
+                border = BorderStroke(1.dp, ext.amberHighlight.copy(alpha = 0.3f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Campaign, contentDescription = null, tint = ext.amberHighlight, modifier = Modifier.size(17.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        group.announcement,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        if (!(imeVisible && !showManage)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FocentraChip(label = "Discussion", selected = !showManage, onClick = { showManage = false })
+                FocentraChip(label = if (isMod && group.pendingUids.isNotEmpty()) "Members (${group.pendingUids.size})" else "Members", selected = showManage, onClick = { showManage = true })
+                Spacer(Modifier.weight(1f))
+                if (!isOwner) {
+                    TextButton(onClick = onLeaveGroup) { Text("Leave", color = ext.danger, maxLines = 1) }
+                }
             }
         }
 
@@ -699,48 +757,198 @@ fun ArenaGroupDetailScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(discussionScroll),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .verticalScroll(discussionScroll)
+                    .padding(horizontal = 2.dp),
+                verticalArrangement = Arrangement.Bottom
             ) {
-            if (messages.isEmpty()) {
-                EmptyStateCard(icon = Icons.Default.Groups, title = "Welcome to ${group.name}", description = "Share study updates or encourage fellow members below.")
-            } else {
-                messages.forEach { msg ->
-                    FocentraCard(modifier = Modifier.fillMaxWidth()) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(msg.senderName, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            val ts = msg.createdAt?.toDate()?.time ?: 0L
-                            if (ts > 0L) Text(ArenaSocialEngine.formatRelativeTime(ts), style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                if (messages.isEmpty()) {
+                    EmptyStateCard(
+                        icon = Icons.Default.Groups,
+                        title = "Welcome to ${group.name}",
+                        description = "Share study updates or encourage fellow members below."
+                    )
+                } else {
+                    Spacer(Modifier.height(4.dp))
+                    messages.forEachIndexed { idx, msg ->
+                        val isMine = msg.senderUid == currentUserId
+                        val ts = msg.createdAt?.toDate()?.time ?: 0L
+                        val prev = messages.getOrNull(idx - 1)
+                        val next = messages.getOrNull(idx + 1)
+                        val prevTs = prev?.createdAt?.toDate()?.time ?: 0L
+                        val nextTs = next?.createdAt?.toDate()?.time ?: 0L
+
+                        val showDayHeader = prev == null || (ts > 0L && !isSameCalendarDay(prevTs, ts))
+                        val sameAsPrev = prev != null &&
+                            !showDayHeader &&
+                            prev.senderUid == msg.senderUid &&
+                            (ts == 0L || prevTs == 0L || (ts - prevTs) in 0L..300_000L)
+                        val sameAsNext = next != null &&
+                            next.senderUid == msg.senderUid &&
+                            (nextTs == 0L || ts == 0L || (isSameCalendarDay(ts, nextTs) && (nextTs - ts) in 0L..300_000L))
+
+                        if (showDayHeader) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = if (idx == 0) 2.dp else 14.dp, bottom = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = ext.card.copy(alpha = 0.85f),
+                                    border = BorderStroke(1.dp, ext.cardBorder.copy(alpha = 0.7f))
+                                ) {
+                                    Text(
+                                        text = formatChatDayLabel(ts),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                        color = ext.textMuted,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
                         }
-                        Spacer(Modifier.height(2.dp))
-                        Text(msg.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground)
+
+                        val bubbleShape = RoundedCornerShape(
+                            topStart = if (!isMine && sameAsPrev) 6.dp else 18.dp,
+                            topEnd = if (isMine && sameAsPrev) 6.dp else 18.dp,
+                            bottomStart = if (!isMine && sameAsNext) 6.dp else if (isMine) 18.dp else 4.dp,
+                            bottomEnd = if (isMine && sameAsNext) 6.dp else if (isMine) 4.dp else 18.dp
+                        )
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = if (sameAsPrev) 3.dp else if (showDayHeader) 0.dp else 10.dp),
+                            horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
+                        ) {
+                            Surface(
+                                modifier = Modifier.widthIn(max = 286.dp),
+                                shape = bubbleShape,
+                                color = if (isMine) MaterialTheme.colorScheme.primaryContainer else ext.card,
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (isMine) MaterialTheme.colorScheme.primary.copy(alpha = 0.32f) else ext.cardBorder
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalAlignment = Alignment.End
+                                ) {
+                                    if (!isMine && !sameAsPrev) {
+                                        Text(
+                                            text = msg.senderName,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.align(Alignment.Start)
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                    }
+                                    Text(
+                                        text = msg.text,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        modifier = Modifier.align(Alignment.Start)
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = formatChatClockTime(ts),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        color = if (isMine) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f) else ext.textMuted
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
+                Spacer(Modifier.height(6.dp))
             }
-            Spacer(Modifier.height(4.dp))
-            }
-            if (safetyError != null) {
-                Text(safetyError!!, style = MaterialTheme.typography.labelSmall, color = ext.danger)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FocentraTextField(
-                    value = draft,
-                    onValueChange = { if (it.length <= ArenaSocialConstants.MAX_GROUP_MESSAGE_LENGTH) { draft = it; safetyError = null } },
-                    label = "Post to community",
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(
-                    onClick = {
-                        val check = ArenaSocialEngine.filterMessageSafety(draft, ArenaSocialConstants.MAX_GROUP_MESSAGE_LENGTH)
-                        if (!check.isAllowed) {
-                            safetyError = check.blockedReason
-                        } else {
-                            onSendMessage(check.sanitizedText) { draft = ""; safetyError = null }
-                        }
-                    },
-                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.primary)
+            AnimatedVisibility(visible = safetyError != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = ext.danger.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, ext.danger.copy(alpha = 0.3f)),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Post", tint = MaterialTheme.colorScheme.onPrimary)
+                    Text(
+                        text = safetyError.orEmpty(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.danger,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(26.dp),
+                    color = ext.card,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (safetyError != null) ext.danger.copy(alpha = 0.65f) else ext.cardBorder
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (draft.isEmpty()) {
+                                Text(
+                                    text = "Message community…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ext.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            BasicTextField(
+                                value = draft,
+                                onValueChange = {
+                                    if (it.length <= ArenaSocialConstants.MAX_GROUP_MESSAGE_LENGTH) {
+                                        draft = it
+                                        safetyError = null
+                                    }
+                                },
+                                maxLines = 4,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onBackground
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Sentences,
+                                    imeAction = ImeAction.Send
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onSend = { if (draft.isNotBlank()) sendGroupDraft() }
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+                IconButton(
+                    onClick = sendGroupDraft,
+                    enabled = draft.isNotBlank(),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(sendBtnBg)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Send,
+                        contentDescription = "Post",
+                        tint = sendBtnTint,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }

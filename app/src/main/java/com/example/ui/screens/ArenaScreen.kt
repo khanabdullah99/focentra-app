@@ -33,10 +33,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
@@ -82,8 +84,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import com.example.ui.components.LocalImeVisible
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -888,6 +890,25 @@ private fun SignedInArenaScreen(
             onUpdatePrefs = { socialVm.updateNotifPrefs(it) },
             onMarkRead = { socialVm.markNotificationRead(it) },
             onMarkAllRead = { socialVm.markAllNotificationsRead() },
+            onOpenNotification = { n ->
+                if (!n.read) socialVm.markNotificationRead(n.id)
+                showNotifSheet = false
+                when (n.eventType) {
+                    "FRIEND_REQUEST" -> { requestedFriendsSubTab = 1; tab = 1 }
+                    "FRIEND_ACCEPTED" -> { requestedFriendsSubTab = 0; tab = 1 }
+                    "MESSAGE" -> {
+                        tab = 2
+                        val match = conversations.firstOrNull { it.id == n.relatedEntityId }
+                        if (match != null) {
+                            activeConversationId = match.id
+                            socialVm.observeConversation(match.id)
+                        }
+                    }
+                    "CHALLENGE_INVITE", "CHALLENGE_COMPLETE" -> tab = 3
+                    "GROUP_JOIN" -> tab = 4
+                    else -> tab = 0
+                }
+            },
             onDismiss = { showNotifSheet = false }
         )
     }
@@ -1021,11 +1042,14 @@ private fun SignedInArenaScreen(
     val activeConversation = conversations.firstOrNull { it.id == activeConversationId }
     val activeGroup = (myGroups + publicGroups).firstOrNull { it.id == activeGroupId }
 
+    val imeVisible = LocalImeVisible.current
+    val isInChatPane = (tab == 2 && activeConversation != null) || (tab == 4 && activeGroup != null)
+
     Scaffold(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            if (tab == 0 && activeConversation == null && activeGroup == null) {
+            if (tab == 0 && !imeVisible && activeConversation == null && activeGroup == null) {
                 FloatingActionButton(
                     onClick = { showCreate = true },
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -1042,35 +1066,32 @@ private fun SignedInArenaScreen(
         FocentraBackdrop {
             Box(modifier = Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.TopCenter) {
                 Column(modifier = Modifier.fillMaxSize().widthIn(max = 600.dp)) {
-                    ArenaHeaderBar(
-                        isSignedIn = true,
-                        avatarId = activeAvatarId,
-                        unreadNotifications = unreadNotifications,
-                        isModerator = isModerator,
-                        onOpenProfile = { onNavigate(FocentraRoutes.PROFILE_SETTINGS) },
-                        onOpenNotifications = { showNotifSheet = true },
-                        onOpenModerator = { showModSheet = true },
-                        onOpenSafety = { showRulesDialog = true },
-                        onSignOut = {
-                            if (credentialManager != null) {
-                                signOutFromArena(credentialManager, scope) {
+                    if (!(imeVisible && isInChatPane)) {
+                        ArenaHeaderBar(
+                            isSignedIn = true,
+                            avatarId = activeAvatarId,
+                            unreadNotifications = unreadNotifications,
+                            isModerator = isModerator,
+                            onOpenProfile = { onNavigate(FocentraRoutes.PROFILE_SETTINGS) },
+                            onOpenNotifications = { showNotifSheet = true },
+                            onOpenModerator = { showModSheet = true },
+                            onOpenSafety = { showRulesDialog = true },
+                            onSignOut = {
+                                if (credentialManager != null) {
+                                    signOutFromArena(credentialManager, scope) {
+                                        activeConversationId = null
+                                        activeGroupId = null
+                                        localBanner = "Signed out of Focentra Arena."
+                                    }
+                                } else {
+                                    Firebase.auth.signOut()
                                     activeConversationId = null
                                     activeGroupId = null
                                     localBanner = "Signed out of Focentra Arena."
                                 }
-                            } else {
-                                Firebase.auth.signOut()
-                                activeConversationId = null
-                                activeGroupId = null
-                                localBanner = "Signed out of Focentra Arena."
                             }
-                        }
-                    )
+                        )
 
-                    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-                    val isInChatPane = (tab == 2 && activeConversation != null) || (tab == 4 && activeGroup != null)
-
-                    if (!(imeVisible && isInChatPane)) {
                         ArenaMainTabsStrip(
                             tabs = arenaTabs,
                             selectedIndex = tab,
@@ -1090,10 +1111,10 @@ private fun SignedInArenaScreen(
                                 .weight(1f)
                                 .fillMaxWidth()
                                 .padding(
-                                    start = 16.dp,
-                                    end = 16.dp,
-                                    top = 4.dp,
-                                    bottom = if (imeVisible) 8.dp else 96.dp
+                                    start = 12.dp,
+                                    end = 12.dp,
+                                    top = if (imeVisible) 6.dp else 4.dp,
+                                    bottom = 8.dp
                                 ),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -1156,7 +1177,7 @@ private fun SignedInArenaScreen(
                             start = 16.dp,
                             end = 16.dp,
                             top = 8.dp,
-                            bottom = if (imeVisible) 16.dp else 96.dp
+                            bottom = if (imeVisible) 12.dp else 18.dp
                         ),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -1508,20 +1529,41 @@ private fun SignedInArenaScreen(
 
 @Composable
 private fun ArenaBannerCard(text: String, onDismiss: () -> Unit) {
-    FocentraCard(highlightedBorder = true, contentPadding = PaddingValues(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)) {
+    val ext = FocentraThemeTokens.colors
+    val isError = text.contains("denied", ignoreCase = true) ||
+        text.contains("fail", ignoreCase = true) ||
+        text.contains("error", ignoreCase = true) ||
+        text.contains("cannot", ignoreCase = true) ||
+        text.contains("not found", ignoreCase = true) ||
+        text.contains("wait", ignoreCase = true)
+    val accent = if (isError) ext.danger else MaterialTheme.colorScheme.primary
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = accent.copy(alpha = 0.12f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+    ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            Icon(
+                imageVector = if (isError) Icons.Default.ErrorOutline else Icons.Default.CheckCircle,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(18.dp)
+            )
             Text(
                 text = text,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.weight(1f)
             )
             IconButton(onClick = onDismiss) {
-                Icon(Icons.Default.Close, contentDescription = "Dismiss", modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
